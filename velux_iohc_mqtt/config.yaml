@@ -1,6 +1,6 @@
 name: "Velux 2.4 GHz MQTT Bridge"
 description: "Controls 2.4 GHz Velux skylights & blinds via Seeed Studio XIAO MG24 (standard or Sense) with MQTT Auto-Discovery, Supervisor/custom MQTT config, and built-in CMSIS-DAP firmware flasher."
-version: "1.1.3"
+version: "1.2.0"
 slug: "velux_iohc_mqtt"
 init: false
 arch:
@@ -16,6 +16,7 @@ services:
 options:
   serial_port: ""
   flash_firmware_on_start: false
+  auto_discover_paired: true
   discovery_prefix: "homeassistant"
   base_topic: "velux"
   mqtt_host: ""
@@ -29,6 +30,7 @@ options:
 schema:
   serial_port: device(subsystem=tty)?
   flash_firmware_on_start: bool
+  auto_discover_paired: bool
   discovery_prefix: str
   base_topic: str
   mqtt_host: str?

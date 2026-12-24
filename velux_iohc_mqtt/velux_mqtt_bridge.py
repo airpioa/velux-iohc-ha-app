@@ -17,6 +17,7 @@ MQTT_USER = os.environ.get("MQTT_USER", "")
 MQTT_PASS = os.environ.get("MQTT_PASS", "")
 DISCOVERY_PREFIX = os.environ.get("MQTT_DISCOVERY_PREFIX", "homeassistant")
 BASE_TOPIC = os.environ.get("VELUX_MQTT_TOPIC", "velux")
+AUTO_DISCOVER_PAIRED = os.environ.get("VELUX_AUTO_DISCOVER", "true").lower() in ("1", "true", "yes")
 
 DEFAULT_DEVICES = [
     {"slot": "skylight", "name": "Skylight 1", "addr_2w": ""},
@@ -81,6 +82,7 @@ class VeluxMqttBridge:
             if d.get("slot") and d.get("addr_2w")
         }
         self.imu_discovered = False
+        self.discovered_slots = set()
         self.serial_lock = threading.Lock()
         try:
             self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION1, client_id="xiao-mg24-velux")
@@ -112,29 +114,38 @@ class VeluxMqttBridge:
             payload["device_class"] = device_class
         self.client.publish(topic, json.dumps(payload), retain=True)
 
+    def publish_cover_discovery(self, slot, name=None):
+        if not name:
+            name = slot.replace("skylight", "Skylight ").replace("blind", "Blind").strip()
+            if name == "Skylight":
+                name = "Skylight 1"
+        topic = f"{DISCOVERY_PREFIX}/cover/velux_{slot}/config"
+        payload = {
+            "name": name,
+            "unique_id": f"xiao_mg24_velux_{slot}",
+            "device_class": "window" if "blind" not in slot else "blind",
+            "command_topic": f"{BASE_TOPIC}/{slot}/set",
+            "position_topic": f"{BASE_TOPIC}/{slot}/position",
+            "set_position_topic": f"{BASE_TOPIC}/{slot}/set_position",
+            "state_topic": f"{BASE_TOPIC}/{slot}/state",
+            "availability_topic": f"{BASE_TOPIC}/bridge/status",
+            "payload_open": "OPEN",
+            "payload_close": "CLOSE",
+            "payload_stop": "STOP",
+            "position_open": 100,
+            "position_closed": 0,
+            "optimistic": False,
+            "device": BRIDGE_DEVICE,
+        }
+        self.client.publish(topic, json.dumps(payload), retain=True)
+        self.client.subscribe(f"{BASE_TOPIC}/{slot}/set")
+        self.client.subscribe(f"{BASE_TOPIC}/{slot}/set_position")
+        self.discovered_slots.add(slot)
+        print(f"Published discovery for '{name}' ({slot})", flush=True)
+
     def publish_discovery(self):
         for slot, dev in self.devices.items():
-            name = dev.get("name", slot)
-            topic = f"{DISCOVERY_PREFIX}/cover/velux_{slot}/config"
-            payload = {
-                "name": name,
-                "unique_id": f"xiao_mg24_velux_{slot}",
-                "device_class": "window",
-                "command_topic": f"{BASE_TOPIC}/{slot}/set",
-                "position_topic": f"{BASE_TOPIC}/{slot}/position",
-                "set_position_topic": f"{BASE_TOPIC}/{slot}/set_position",
-                "state_topic": f"{BASE_TOPIC}/{slot}/state",
-                "availability_topic": f"{BASE_TOPIC}/bridge/status",
-                "payload_open": "OPEN",
-                "payload_close": "CLOSE",
-                "payload_stop": "STOP",
-                "position_open": 100,
-                "position_closed": 0,
-                "optimistic": False,
-                "device": BRIDGE_DEVICE,
-            }
-            self.client.publish(topic, json.dumps(payload), retain=True)
-            print(f"Published discovery for '{name}' ({slot})", flush=True)
+            self.publish_cover_discovery(slot, dev.get("name", slot))
 
         # Available on both standard XIAO MG24 and XIAO MG24 Sense
         self.publish_sensor_discovery("die_temp_c", "Board Temperature", "°C", "temperature")
@@ -214,8 +225,11 @@ class VeluxMqttBridge:
                 except json.JSONDecodeError:
                     continue
                 etype = ev.get("event")
-                if etype in ("velux_status", "velux_state", "velux_remote", "velux_boot"):
+                if etype in ("velux_status", "velux_state", "velux_remote", "velux_boot", "velux_paired"):
                     slot = ev.get("device")
+                    if slot and ev.get("paired") and slot not in self.discovered_slots and AUTO_DISCOVER_PAIRED:
+                        self.devices[slot] = {"slot": slot}
+                        self.publish_cover_discovery(slot)
                     if slot in self.devices and "position" in ev:
                         self.publish_state(slot, ev["position"])
                 elif etype == "velux_2w_status":
