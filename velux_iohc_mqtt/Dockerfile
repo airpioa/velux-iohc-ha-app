@@ -1,8 +1,10 @@
 ARG BUILD_FROM
 FROM $BUILD_FROM
 
-RUN apk add --no-cache python3 py3-pip py3-paho-mqtt jq libusb && \
-    pip3 install --no-cache-dir --break-system-packages pyocd
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends python3 python3-pip jq libusb-1.0-0 && \
+    pip3 install --no-cache-dir --break-system-packages paho-mqtt pyocd && \
+    rm -rf /var/lib/apt/lists/*
 
 COPY run.sh /
 COPY velux_mqtt_bridge.py /
