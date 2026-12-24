@@ -1,0 +1,44 @@
+name: "Velux 2.4 GHz MQTT Bridge"
+description: "Controls 2.4 GHz Velux skylights & blinds via Seeed Studio XIAO MG24 (standard or Sense) with MQTT Auto-Discovery, Supervisor/custom MQTT config, and built-in CMSIS-DAP firmware flasher."
+version: "1.1.0"
+slug: "velux_iohc_mqtt"
+init: false
+arch:
+  - aarch64
+  - amd64
+startup: application
+boot: auto
+uart: true
+usb: true
+udev: true
+services:
+  - mqtt:want
+options:
+  serial_port: ""
+  flash_firmware_on_start: false
+  discovery_prefix: "homeassistant"
+  base_topic: "velux"
+  mqtt_host: ""
+  mqtt_port: 1883
+  mqtt_user: ""
+  mqtt_password: ""
+  devices:
+    - slot: "skylight"
+      name: "Loft Seating Area"
+      addr_2w: "3f8b3d"
+    - slot: "skylight2"
+      name: "Top of Stairs"
+      addr_2w: "cd48c4"
+schema:
+  serial_port: str?
+  flash_firmware_on_start: bool
+  discovery_prefix: str
+  base_topic: str
+  mqtt_host: str?
+  mqtt_port: port?
+  mqtt_user: str?
+  mqtt_password: password?
+  devices:
+    - slot: str
+      name: str
+      addr_2w: str?
