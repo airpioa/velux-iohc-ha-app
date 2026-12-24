@@ -14,6 +14,8 @@ Home Assistant OS add-on repository for controlling **2.4 GHz Velux skylights & 
 - **+20 dBm TX power × 5 bursts** for long range
 - **Onboard LED (`PA07`) activity pulse** on every TX (`120 ms`) and RX (`60 ms`)
 - **Live 2-Way `0x04` status reply decoding** (unencrypted status updates from skylights)
+- **Built-in Web UI (Home Assistant Ingress)** — open **Velux Bridge** right from the Home Assistant sidebar to save the 1-Way transfer key, enter/stop pairing mode for any slot (`blind`, `skylight`, `skylight2`..`skylight15`), test Open/Close/Stop/0–100%, check Board Temperature, toggle sniff mode, and view live JSON events!
+- **Auto-discovery of paired devices** (`auto_discover_paired: true`) — any paired slot stored in the board's Flash automatically becomes a Home Assistant cover entity.
 - **Built-in firmware flasher** (`flash_firmware_on_start: true`) using `pyocd` over the XIAO MG24's built-in CMSIS-DAP interface (`2886:0062`) — flashes the bundled `velux.hex` directly from Home Assistant!
 - **Supervisor MQTT auto-login OR custom MQTT broker config**
 
@@ -30,43 +32,33 @@ Home Assistant OS add-on repository for controlling **2.4 GHz Velux skylights & 
 
 ## Pairing Skylights & Blinds
 
-Run these commands once over USB serial (e.g. `115200 8N1` in any serial terminal, or via `velux_ha_ctl.py`). All keys and device slots are stored permanently in the XIAO MG24's internal Flash NVM (`0x0817C000`).
+You can pair everything directly from the **Velux Bridge Web UI** (click **OPEN WEB UI** on the add-on page or enable **Show in sidebar**) — no serial terminal needed!
 
 ### 1. Set the 1-Way Transfer Key (one-time setup)
-```text
-velux set_transfer_key <32-HEX-CHARS>
-```
+Either paste your 32-hex 1-Way transfer key into the **`transfer_key`** field in the add-on **Configuration** tab (applied automatically on startup), or enter it inside the **Web UI → 1-Way Transfer Key** box.
 *(The 16-byte 1-Way transfer key is publicly documented in community projects such as [`rspaargaren/iohomecontrol`](https://github.com/rspaargaren/iohomecontrol).)*
 
 ### 2. Pair each device into its own slot (`blind`, `skylight`, `skylight2`..`skylight15`)
 - **Option A — With a KLR 200 touchscreen (keeps KLR 200 working):**
   1. On the KLR 200: **Menu → New product → Prepare one-way control → Choose products** and select **one** skylight/blind at a time.
-  2. Run:
-     ```text
-     velux pair_tx skylight
-     velux pair_tx skylight2   # after selecting the next skylight on the KLR 200
-     ```
+  2. In the **Web UI**, select the slot (`skylight`, `skylight2`, …) and click **Pair via KLR 200 / Motor (`pair_tx`)** (or run `velux pair_tx skylight`).
 - **Option B — Clone an existing KLI 310 / 311 / 312 wall switch (keeps wall switch working):**
-  1. Run:
-     ```text
-     velux pair skylight
-     ```
+  1. In the **Web UI**, select the slot and click **Clone Remote (`pair`)** (or run `velux pair skylight`).
   2. Press the recessed **PAIR** button on the back of that remote for ~1 second.
 - **Option C — Direct to motor (no remote needed):**
-  1. Put the motor into its 10-minute pairing window (hold the motor's **RESET/PAIR** button ~10 s until it jogs).
-  2. Run `velux pair_tx skylight` (repeat with `skylight2`, `skylight3`, … for each motor).
+  1. Hold the motor's **RESET/PAIR** button ~10 s until it jogs to open its 10-minute pairing window.
+  2. In the **Web UI**, select the slot and click **Pair via KLR 200 / Motor (`pair_tx`)**.
 
-### 3. Verify & Auto-Discover in Home Assistant
-```text
-velux status
-```
-With `auto_discover_paired: true` (default), every paired slot is **automatically added** as a Home Assistant cover entity the next time the add-on starts.
+### 3. Auto-Discover in Home Assistant
+With `auto_discover_paired: true` (default), every paired slot is **automatically added** as a Home Assistant cover entity right after pairing (or on add-on startup).
 
 ## Configuration Options
 
 | Option | Default | Description |
 | :--- | :--- | :--- |
-| `serial_port` | `""` | USB serial path (recommended: `/dev/serial/by-id/usb-Seeed_Studio_XIAO_MG24_...`) |
+| `serial_port` | `""` | USB serial picker dropdown (leave blank to auto-detect XIAO MG24) |
+| `transfer_key` | `""` | Optional 32-hex 1-Way transfer key (masked; auto-applied on startup) |
+| `auto_discover_paired` | `true` | Automatically add all paired board slots as Home Assistant covers |
 | `flash_firmware_on_start` | `false` | Flash bundled `velux.hex` via built-in `pyocd` CMSIS-DAP flasher on startup |
 | `discovery_prefix` | `homeassistant` | Home Assistant MQTT discovery prefix |
 | `base_topic` | `velux` | Base MQTT topic for commands & state |

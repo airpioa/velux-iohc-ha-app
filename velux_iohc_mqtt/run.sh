@@ -37,6 +37,7 @@ else
 fi
 
 export VELUX_PORT="$(bashio::config 'serial_port')"
+export VELUX_TRANSFER_KEY="$(bashio::config 'transfer_key')"
 export VELUX_AUTO_DISCOVER="$(bashio::config 'auto_discover_paired')"
 export MQTT_DISCOVERY_PREFIX="$(bashio::config 'discovery_prefix')"
 export VELUX_MQTT_TOPIC="$(bashio::config 'base_topic')"
