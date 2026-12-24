@@ -1,5 +1,7 @@
 # Velux 2.4 GHz MQTT Bridge (XIAO MG24) — Home Assistant Add-on
 
+> **Disclaimer:** This is an independent, clean-room interoperability project and is **not** affiliated with, endorsed by, or supported by VELUX A/S, Somfy, or io-homecontrol. All trademarks (`VELUX®`, `io-homecontrol®`, `KLI 310/311/312`) belong to their respective owners and are used strictly for nominative fair-use identification of compatible hardware. **Motorized skylights can cause injury or severe rain/water damage if operated unattended—use at your own risk.** See [DISCLAIMER.md](DISCLAIMER.md) for full legal, statutory interoperability, and safety notices.
+
 Home Assistant OS add-on repository for controlling **2.4 GHz Velux skylights & blinds** (AU / NZ / US / CA) using a **Seeed Studio XIAO MG24** or **XIAO MG24 Sense** (`EFR32MG24B220F1536IM48`) over USB-C with **MQTT Auto-Discovery**, **Supervisor MQTT auto-login**, **custom MQTT overrides**, and a **built-in CMSIS-DAP firmware flasher**.
 
 [![Add repository to my Home Assistant instance.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fairpioa%2Fvelux-iohc-ha-addon)
