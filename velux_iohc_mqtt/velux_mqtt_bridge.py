@@ -19,8 +19,7 @@ DISCOVERY_PREFIX = os.environ.get("MQTT_DISCOVERY_PREFIX", "homeassistant")
 BASE_TOPIC = os.environ.get("VELUX_MQTT_TOPIC", "velux")
 
 DEFAULT_DEVICES = [
-    {"slot": "skylight", "name": "Loft Seating Area", "addr_2w": "3f8b3d"},
-    {"slot": "skylight2", "name": "Top of Stairs", "addr_2w": "cd48c4"},
+    {"slot": "skylight", "name": "Skylight 1", "addr_2w": ""},
 ]
 
 BRIDGE_DEVICE = {
