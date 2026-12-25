@@ -233,7 +233,7 @@ async function refresh() {
               <input class="addrbox" id="addr2w-${d.id}" value="${(d.addr_2w || '').replace(/"/g,'&quot;')}" placeholder="2W addr">
               <button onclick="saveDevice('${d.id}')">Save</button>
               <button class="warn" onclick="pairDevice('${d.id}')">Pair</button>
-              ${d.addr_2w ? `<button onclick="sendCmd('velux 2w_poll ${d.addr_2w}')">2W Poll</button>` : ''}
+              ${d.addr_2w ? `<button onclick="sendCmd('velux 2w_poll ${d.addr_2w}')">2W Poll</button><button class="warn" onclick="sendCmd('velux 2w_ask_challenge ${d.addr_2w}')">2W 0x31</button>` : ''}
               <button class="danger" onclick="deleteDevice('${d.id}')">Del</button>
             </div>
             <div class="meta" style="margin-top:4px;">ID: ${d.id} &middot; ${d.type || 'skylight'} &middot; Addr: ${d.addr} &middot; Seq: ${d.seq ?? 1} &middot; Pos: ${d.position ?? 0}%</div>
