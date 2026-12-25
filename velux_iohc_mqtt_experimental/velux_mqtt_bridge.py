@@ -736,6 +736,10 @@ class VeluxMqttBridge:
                         print(f"Failed saving {KEYS_FILE}: {exc}", flush=True)
                 if etype == "velux_sniff" and "enabled" in ev:
                     self.sniff_active = bool(ev["enabled"])
+                if etype == "velux_channel" and "channel" in ev:
+                    ch_val = ev["channel"]
+                    self.sensor_data["channel"] = ch_val
+                    self.client.publish(f"{BASE_TOPIC}/bridge/channel", str(ch_val), retain=True)
                 if etype == "velux_pairing_armed":
                     self.pairing = True
                 elif etype in ("velux_pairing_stopped", "velux_paired"):
