@@ -554,7 +554,7 @@ static void dump_fifo_stream_over_serial(bool verbose)
       uint8_t phr = hdr2[0];
       if (is_command_len(phr) && hdr2[1] == 0x01
           && (nib + 4U + 2U * (uint32_t)phr <= total_nibs)) {
-        uint8_t psdu[36];
+        uint8_t psdu[48];
         decode_bytes(buf, nib + 4U, P, psdu, phr);
         if (kermit_crc16(psdu, phr) == 0) {
           if (verbose) {
@@ -1588,7 +1588,7 @@ static void velux_on_rx_valid_frame(const uint8_t *psdu, uint16_t len)
 
   // Log 2-Way challenge (cmd 0x3C) and auto-reply with 0x3D if 2W key is loaded
   // Verified on-air byte order: [5..7]=dst, [8..10]=src
-  if (len == 20 && psdu[3] == 0x0e && psdu[11] == 0x3c) {
+  if (len == 20 && (psdu[3] & 0x3f) == 0x0e && psdu[11] == 0x3c) {
     printf("{\"event\":\"velux_2w_challenge\",\"dst\":\"%02x%02x%02x\",\"src\":\"%02x%02x%02x\","
            "\"challenge\":\"%02x%02x%02x%02x%02x%02x\"}\n",
            psdu[5], psdu[6], psdu[7], psdu[8], psdu[9], psdu[10],
@@ -1975,8 +1975,8 @@ void cli_velux(sl_cli_command_arg_t *args)
       parse_hex_bytes(a1, g_velux_2w_src, 3);
     }
     uint8_t f14[14];
-    f14[0] = 0x01; f14[1] = 0x69; f14[2] = 0x6f; f14[3] = 0xfe; f14[4] = 0x00;
-    f14[5] = 0x00; f14[6] = 0x00; f14[7] = 0x00;
+    f14[0] = 0x01; f14[1] = 0x69; f14[2] = 0x6f; f14[3] = 0xc8; f14[4] = 0x10;
+    f14[5] = 0x00; f14[6] = 0x00; f14[7] = 0x3b;
     memcpy(&f14[8], g_velux_2w_src, 3);
     f14[11] = 0x28;
     uint16_t crc = kermit_crc16(f14, 12);

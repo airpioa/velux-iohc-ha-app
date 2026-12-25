@@ -372,6 +372,7 @@ class VeluxMqttBridge:
         self.transfer_key_set = bool(self.keys.get("transfer_key"))
         self.key_2w_set = bool(self.keys.get("key_2w"))
         self.pairing = False
+        self.sniff_active = False
         self.die_temp_c = None
         self.sensor_data = {}
         self.imu_ok = False
@@ -733,6 +734,8 @@ class VeluxMqttBridge:
                         save_keys(self.keys)
                     except Exception as exc:
                         print(f"Failed saving {KEYS_FILE}: {exc}", flush=True)
+                if etype == "velux_sniff" and "enabled" in ev:
+                    self.sniff_active = bool(ev["enabled"])
                 if etype == "velux_pairing_armed":
                     self.pairing = True
                 elif etype in ("velux_pairing_stopped", "velux_paired"):
@@ -875,6 +878,8 @@ class VeluxMqttBridge:
                         self._json(400, {"error": "only velux commands allowed"})
                         return
                     parts = cmd.split()
+                    if len(parts) >= 3 and parts[1] == "sniff":
+                        bridge.sniff_active = (parts[2].lower() == "on")
                     if len(parts) >= 3 and parts[1] == "set_transfer_key":
                         bridge.keys["transfer_key"] = parts[2]
                         save_keys(bridge.keys)
@@ -904,6 +909,9 @@ class VeluxMqttBridge:
     def auto_poll_loop(self):
         time.sleep(8)
         while True:
+            if self.sniff_active:
+                time.sleep(2.0)
+                continue
             src_2w = SRC_2W or self.keys.get("src_2w", "")
             with self.state_lock:
                 targets = [
