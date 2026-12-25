@@ -6,10 +6,9 @@ RUN apt-get update && \
     pip3 install --no-cache-dir --break-system-packages paho-mqtt pyocd && \
     rm -rf /var/lib/apt/lists/*
 
+COPY rootfs /
 COPY run.sh /
 COPY velux_mqtt_bridge.py /
 COPY firmware/velux.hex /firmware/velux.hex
 
-RUN chmod a+x /run.sh /velux_mqtt_bridge.py
-
-CMD [ "/run.sh" ]
+RUN chmod a+x /run.sh /velux_mqtt_bridge.py /etc/s6-overlay/s6-rc.d/velux/run

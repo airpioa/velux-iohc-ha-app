@@ -2,6 +2,9 @@
 
 All notable changes to **Velux 2.4 GHz MQTT Bridge (Experimental)** are documented here.
 
+## 2.2.0-exp.1
+- Switched to an official `s6-overlay` `s6-rc.d` longrun service (eliminates the `s6-rc.d is empty` startup warning while keeping Home Assistant's official Debian base image).
+
 ## 2.1.2-exp.1
 - Fixed AppArmor execute permission for `bashio` (`/usr/lib/** mrix,`, `/usr/local/lib/** mrix,`).
 
