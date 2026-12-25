@@ -2,6 +2,9 @@
 
 All notable changes to **Velux 2.4 GHz MQTT Bridge (Experimental)** are documented here.
 
+## 2.1.2-exp.1
+- Fixed AppArmor execute permission for `bashio` (`/usr/lib/** mrix,`, `/usr/local/lib/** mrix,`).
+
 ## 2.1.1-exp.1
 - Fixed AppArmor directory listing permissions (`/run/`, `/tmp/`, `/var/`, `/etc/`, `/proc/`, `/sys/`).
 

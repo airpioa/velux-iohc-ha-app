@@ -36,8 +36,8 @@ profile velux_iohc_mqtt flags=(attach_disconnected,mediate_deleted) {
   /run.sh rix,
   /velux_mqtt_bridge.py rix,
   /firmware/** r,
-  /usr/lib/** mr,
-  /usr/local/lib/** mr,
+  /usr/lib/** mrix,
+  /usr/local/lib/** mrix,
   /usr/share/** r,
   /root/** rwk,
 
