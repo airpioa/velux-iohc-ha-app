@@ -72,6 +72,10 @@ for addon in velux_iohc_mqtt velux_iohc_mqtt_experimental; do
     echo "ERROR: ${ap} must grant '/init rix,' (read+exec required for #! shell script)" >&2
     exit 1
   fi
+  if ! grep -qE '^\s*/run/\*\*\s+rwkix,' "${ap}"; then
+    echo "ERROR: ${ap} must grant '/run/** rwkix,' (exec required for s6-overlay stage0)" >&2
+    exit 1
+  fi
   echo "  [OK] ${ap}"
 done
 
