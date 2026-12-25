@@ -307,7 +307,7 @@ class VeluxMqttBridge:
         self.fd = open_serial(port)
         self.cfg_hints = load_cfg_hints()
         self.devices = load_store()
-        self.logs = collections.deque(maxlen=40)
+        self.logs = collections.deque(maxlen=120)
         self.mqtt_connected = False
         self.transfer_key_set = False
         self.pairing = False
@@ -609,10 +609,16 @@ class VeluxMqttBridge:
             while "\n" in buf:
                 line, buf = buf.split("\n", 1)
                 line = line.strip()
-                if not line.startswith("{"):
+                if not line:
                     continue
-                with self.state_lock:
-                    self.logs.append(f"[{time.strftime('%H:%M:%S')}] {line}")
+                is_json = line.startswith("{")
+                if is_json or any(k in line for k in ("[HOP]", "[EXHAUSTIVE]", "PSDU:", "FIFO STREAM", "SUMMARY:", "[VELUX-TX]")):
+                    with self.state_lock:
+                        self.logs.append(f"[{time.strftime('%H:%M:%S')}] {line}")
+                    if not is_json:
+                        print(line, flush=True)
+                if not is_json:
+                    continue
                 try:
                     ev = json.loads(line)
                 except json.JSONDecodeError:
