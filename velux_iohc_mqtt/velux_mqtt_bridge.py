@@ -122,7 +122,8 @@ INDEX_HTML = r"""<!doctype html>
         <button class="primary" onclick="save2wKey()">Save 2W</button>
       </div>
       <div class="row">
-        <button class="warn" onclick="sendCmd('velux 2w_pair')">Capture 2W Key (Copy Control Pad)</button>
+        <button class="warn" onclick="sendCmd('velux 2w_pair')">Capture 2W Key (Listen)</button>
+        <button class="primary" onclick="sendCmd('velux 2w_key_req')">Send 2W Key Request (0x28)</button>
       </div>
     </div>
   </div>
