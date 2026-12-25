@@ -1,10 +1,10 @@
-# Velux 2.4 GHz MQTT Bridge (XIAO MG24) — Home Assistant Add-on
+# Velux 2.4 GHz MQTT Bridge (XIAO MG24) — Home Assistant App
 
 > **Disclaimer:** This is an independent, clean-room interoperability project and is **not** affiliated with, endorsed by, or supported by VELUX A/S, Somfy, or io-homecontrol. All trademarks (`VELUX®`, `io-homecontrol®`, `KLI 310/311/312`) belong to their respective owners and are used strictly for nominative fair-use identification of compatible hardware. **Motorized skylights can cause injury or severe rain/water damage if operated unattended—use at your own risk.** See [DISCLAIMER.md](DISCLAIMER.md) for full legal, statutory interoperability, and safety notices.
 
-Home Assistant OS add-on repository for controlling **2.4 GHz Velux skylights & blinds** (AU / NZ / US / CA) using a **Seeed Studio XIAO MG24** or **XIAO MG24 Sense** (`EFR32MG24B220F1536IM48`) over USB-C with **MQTT Auto-Discovery**, **Supervisor MQTT auto-login**, **custom MQTT overrides**, and a **built-in CMSIS-DAP firmware flasher**.
+Home Assistant OS app repository for controlling **2.4 GHz Velux skylights & blinds** (AU / NZ / US / CA) using a **Seeed Studio XIAO MG24** or **XIAO MG24 Sense** (`EFR32MG24B220F1536IM48`) over USB-C with **MQTT Auto-Discovery**, **Supervisor MQTT auto-login**, **custom MQTT overrides**, and a **built-in CMSIS-DAP firmware flasher**.
 
-[![Add repository to my Home Assistant instance.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fairpioa%2Fvelux-iohc-ha-addon)
+[![Add repository to my Home Assistant instance.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fairpioa%2Fvelux-iohc-ha-app)
 
 ## Features
 - **Works with both XIAO MG24 and XIAO MG24 Sense**
@@ -17,22 +17,22 @@ Home Assistant OS add-on repository for controlling **2.4 GHz Velux skylights & 
 - **Supervisor MQTT auto-login OR custom MQTT broker config**
 
 ## Installation
-1. Click the **Add repository to my Home Assistant instance** button above (or manually add `https://github.com/airpioa/velux-iohc-ha-addon` under **Settings → Add-ons → Add-on Store → ⋮ → Repositories**).
+1. Click the **Add repository to my Home Assistant instance** button above (or manually add `https://github.com/airpioa/velux-iohc-ha-app` under **Settings → Add-ons → Add-on Store → ⋮ → Repositories**).
 2. Install **Velux 2.4 GHz MQTT Bridge**.
 3. Plug your **Seeed Studio XIAO MG24** (or **Sense**) into your Home Assistant host (if using Proxmox, pass through USB device `2886:0062`).
-4. In the add-on **Configuration** tab:
+4. In the app **Configuration** tab:
    - Leave `serial_port` blank to auto-detect, **or** set your exact `/dev/serial/by-id/usb-Seeed_Studio_XIAO_MG24_...` path (recommended if you also have a Zigbee/Z-Wave USB stick on `/dev/ttyACM0`).
    - Leave `mqtt_host` / `mqtt_user` / `mqtt_password` blank to **automatically use Home Assistant Supervisor's Mosquitto broker credentials**, or fill them in to use a **custom MQTT broker**.
    - *(Optional)* Set `flash_firmware_on_start: true` for one boot to flash the bundled `velux.hex` onto a blank XIAO MG24, then turn it back to `false` (it will also automatically skip flashing on subsequent restarts if you disable it after flashing).
    - Add/rename your skylights in the `devices` list.
-5. Start the add-on (enable **Start on boot** & **Watchdog**).
+5. Start the app (enable **Start on boot** & **Watchdog**).
 
 ## Pairing Skylights & Blinds
 
-You can pair everything directly from the **Velux Bridge Web UI** (click **OPEN WEB UI** on the add-on page or enable **Show in sidebar**) — no serial terminal needed!
+You can pair everything directly from the **Velux Bridge Web UI** (click **OPEN WEB UI** on the app page or enable **Show in sidebar**) — no serial terminal needed!
 
 ### 1. Set the 1-Way Transfer Key (one-time setup)
-Either paste your 32-hex 1-Way transfer key into the **`transfer_key`** field in the add-on **Configuration** tab (applied automatically on startup), or enter it inside the **Web UI → 1-Way Transfer Key** box.
+Either paste your 32-hex 1-Way transfer key into the **`transfer_key`** field in the app **Configuration** tab (applied automatically on startup), or enter it inside the **Web UI → 1-Way Transfer Key** box.
 *(The 16-byte 1-Way transfer key is publicly documented in community projects such as [`rspaargaren/iohomecontrol`](https://github.com/rspaargaren/iohomecontrol).)*
 
 ### 2. Pair each device into its own slot (`blind`, `skylight`, `skylight2`..`skylight15`)
@@ -47,7 +47,7 @@ Either paste your 32-hex 1-Way transfer key into the **`transfer_key`** field in
   2. In the **Web UI**, select the slot and click **Pair via KLR 200 / Motor (`pair_tx`)**.
 
 ### 3. Auto-Discover in Home Assistant
-With `auto_discover_paired: true` (default), every paired slot is **automatically added** as a Home Assistant cover entity right after pairing (or on add-on startup).
+With `auto_discover_paired: true` (default), every paired slot is **automatically added** as a Home Assistant cover entity right after pairing (or on app startup).
 
 ## Configuration Options
 
@@ -68,6 +68,3 @@ With `auto_discover_paired: true` (default), every paired slot is **automaticall
 ## Documentation
 - **[Full Setup Guide (`docs/SETUP.md`)](docs/SETUP.md)** — hardware, Proxmox USB passthrough, flashing, pairing unlimited skylights/blinds, keyless live 2-Way `0x03 → 0x04` polling, auto-discovered sensors, and troubleshooting.
 - **[2.4 GHz Protocol Notes (`docs/PROTOCOL_24GHZ.md`)](docs/PROTOCOL_24GHZ.md)** — PHY layer, 1-Way stateless framing, live-verified 2.4 GHz 2-Way frames (`0x00`/`0x03`/`0x04`/`0x3C`/`0x3D`/`0x31`), crypto, and serial CLI reference.
-
-## License
-Apache-2.0. Based on the clean-room `xiao-mg24-iohc-24ghz` interoperability project.
