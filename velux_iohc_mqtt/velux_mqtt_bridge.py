@@ -267,6 +267,28 @@ def slugify(text):
     return s or "device"
 
 
+def load_keys():
+    if os.path.exists(KEYS_FILE):
+        try:
+            with open(KEYS_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, dict):
+                    return data
+        except Exception:
+            pass
+    return {}
+
+
+def save_keys(data):
+    parent = os.path.dirname(KEYS_FILE)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    tmp = KEYS_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+    os.replace(tmp, KEYS_FILE)
+
+
 def load_store():
     if os.path.exists(DEVICES_FILE):
         try:
@@ -338,10 +360,12 @@ class VeluxMqttBridge:
         self.fd = open_serial(port)
         self.cfg_hints = load_cfg_hints()
         self.devices = load_store()
+        self.keys = load_keys()
+        self.ignored_addrs = set(a.lower() for a in self.keys.get("ignored_addrs", []))
         self.logs = collections.deque(maxlen=120)
         self.mqtt_connected = False
-        self.transfer_key_set = False
-        self.key_2w_set = False
+        self.transfer_key_set = bool(self.keys.get("transfer_key"))
+        self.key_2w_set = bool(self.keys.get("key_2w"))
         self.pairing = False
         self.die_temp_c = None
         self.sensor_data = {}
@@ -504,8 +528,14 @@ class VeluxMqttBridge:
 
     def delete_device(self, did):
         with self.state_lock:
-            if did not in self.devices:
+            dev = self.devices.get(did)
+            if not dev:
                 return False
+            addr = str(dev.get("addr", "")).lower()
+            if addr:
+                self.ignored_addrs.add(addr)
+                self.keys["ignored_addrs"] = sorted(self.ignored_addrs)
+                save_keys(self.keys)
             del self.devices[did]
             save_store(self.devices)
         self.remove_cover_discovery(did)
@@ -556,6 +586,8 @@ class VeluxMqttBridge:
         if not slot or not addr or addr == "000000" or len(key) != 32:
             return
         with self.state_lock:
+            if addr in self.ignored_addrs:
+                return
             for existing in self.devices.values():
                 if existing.get("addr", "").lower() == addr:
                     return
@@ -589,10 +621,13 @@ class VeluxMqttBridge:
         print(f"MQTT connected (rc={rc}) to {MQTT_HOST}:{MQTT_PORT}", flush=True)
         client.publish(f"{BASE_TOPIC}/bridge/status", "online", retain=True)
         self.publish_discovery()
-        if TRANSFER_KEY and len(TRANSFER_KEY.replace(":", "").replace(" ", "")) == 32:
-            self.send_cli(f"velux set_transfer_key {TRANSFER_KEY}")
-        if KEY_2W and len(KEY_2W.replace(":", "").replace(" ", "")) == 32:
-            self.send_cli(f"velux set_2w_key {KEY_2W}" + (f" {SRC_2W}" if SRC_2W else ""))
+        tk = TRANSFER_KEY or self.keys.get("transfer_key", "")
+        if tk and len(tk.replace(":", "").replace(" ", "")) == 32:
+            self.send_cli(f"velux set_transfer_key {tk}")
+        k2 = KEY_2W or self.keys.get("key_2w", "")
+        s2 = SRC_2W or self.keys.get("src_2w", "")
+        if k2 and len(k2.replace(":", "").replace(" ", "")) == 32:
+            self.send_cli(f"velux set_2w_key {k2}" + (f" {s2}" if s2 else ""))
         self.send_cli("velux status")
         self.send_cli("velux sensors")
 
@@ -670,10 +705,11 @@ class VeluxMqttBridge:
                     self.transfer_key_set = bool(ev["transfer_key_set"])
                 if etype == "velux_2w_key_captured" and ev.get("key"):
                     self.key_2w_set = True
+                    self.keys["key_2w"] = ev["key"]
+                    if ev.get("src"):
+                        self.keys["src_2w"] = ev["src"]
                     try:
-                        os.makedirs(os.path.dirname(KEYS_FILE), exist_ok=True)
-                        with open(KEYS_FILE, "w", encoding="utf-8") as kf:
-                            json.dump({"key_2w": ev["key"], "src": ev.get("src", "")}, kf, indent=2)
+                        save_keys(self.keys)
                     except Exception as exc:
                         print(f"Failed saving {KEYS_FILE}: {exc}", flush=True)
                 if etype == "velux_pairing_armed":
@@ -788,6 +824,16 @@ class VeluxMqttBridge:
                     if not cmd.startswith("velux "):
                         self._json(400, {"error": "only velux commands allowed"})
                         return
+                    parts = cmd.split()
+                    if len(parts) >= 3 and parts[1] == "set_transfer_key":
+                        bridge.keys["transfer_key"] = parts[2]
+                        save_keys(bridge.keys)
+                    elif len(parts) >= 3 and parts[1] == "set_2w_key":
+                        bridge.keys["key_2w"] = parts[2]
+                        if len(parts) >= 4:
+                            bridge.keys["src_2w"] = parts[3]
+                        save_keys(bridge.keys)
+                        bridge.key_2w_set = True
                     bridge.send_cli(cmd)
                     self._json(200, {"ok": True, "cmd": cmd})
                     return
