@@ -10,11 +10,8 @@ Home Assistant OS add-on repository for controlling **2.4 GHz Velux skylights & 
 - **Works with both XIAO MG24 and XIAO MG24 Sense**
   - Onboard **Board Temperature** sensor (`EMU->TEMP` die temperature) works on **every** XIAO MG24.
   - If an `LSM6DS3TR-C` IMU is detected (Sense variant), temperature/accel/gyro readings are automatically published; on non-Sense boards, the firmware cleanly reports `imu_ok: false` without slowing down boot or RF.
-- **16 independent device slots** (`blind`, `skylight`, `skylight2`..`skylight15`)
-- **+20 dBm TX power × 5 bursts** for long range
-- **Onboard LED (`PA07`) activity pulse** on every TX (`120 ms`) and RX (`60 ms`)
-- **Live 2-Way `0x04` status reply decoding** (unencrypted status updates from skylights)
-- **Built-in Web UI (Home Assistant Ingress)** — open **Velux Bridge** right from the Home Assistant sidebar to save the 1-Way transfer key, enter/stop pairing mode for any slot (`blind`, `skylight`, `skylight2`..`skylight15`), test Open/Close/Stop/0–100%, check Board Temperature, toggle sniff mode, and view live JSON events!
+- **Unlimited skylights & blinds stored in Home Assistant** (`/homeassistant/velux/devices.json`) — the XIAO MG24 acts as a stateless 2.4 GHz transceiver via `velux tx_raw` / `pair_tx_raw` (no 16-device Flash limit, zero Flash wear on TX, easy backups via Home Assistant). Legacy on-board paired devices are automatically imported into `/homeassistant/velux/devices.json` on first connect!
+- **Built-in Web UI (Home Assistant Ingress)** — open **Velux Bridge** right from the Home Assistant sidebar to add/rename/delete unlimited devices, set optional 2-Way status addresses, save the 1-Way transfer key, trigger pairing, test Open/Close/Stop/0–100%, check Board Temperature & Sense IMU data, toggle sniff mode, and view live JSON events!
 - **Auto-discovery of paired devices** (`auto_discover_paired: true`) — any paired slot stored in the board's Flash automatically becomes a Home Assistant cover entity.
 - **Built-in firmware flasher** (`flash_firmware_on_start: true`) using `pyocd` over the XIAO MG24's built-in CMSIS-DAP interface (`2886:0062`) — flashes the bundled `velux.hex` directly from Home Assistant!
 - **Supervisor MQTT auto-login OR custom MQTT broker config**

@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
-"""Home Assistant OS add-on MQTT Auto-Discovery bridge + Ingress Web UI for XIAO MG24."""
+"""Home Assistant OS add-on MQTT Auto-Discovery bridge + Ingress Web UI.
+
+Stores an unlimited number of skylights & blinds in /homeassistant/velux/devices.json
+and uses the XIAO MG24's stateless `tx_raw` / `pair_tx_raw` commands (with seamless
+auto-import from legacy on-board NVM slots).
+"""
 
 import collections
 import glob
 import http.server
 import json
 import os
+import re
+import secrets
 import select
 import termios
 import threading
@@ -23,11 +30,10 @@ AUTO_DISCOVER_PAIRED = os.environ.get("VELUX_AUTO_DISCOVER", "true").lower() in 
 TRANSFER_KEY = os.environ.get("VELUX_TRANSFER_KEY", "").strip()
 WEB_PORT = int(os.environ.get("VELUX_WEB_PORT", "8099"))
 
-DEFAULT_DEVICES = [
-    {"slot": "skylight", "name": "Skylight 1", "addr_2w": ""},
-]
-
-ALL_SLOTS = ["blind", "skylight"] + [f"skylight{i}" for i in range(2, 16)]
+DEFAULT_STORE = "/homeassistant/velux/devices.json"
+if not os.path.isdir("/homeassistant") and os.path.isdir("/config"):
+    DEFAULT_STORE = "/config/velux/devices.json"
+DEVICES_FILE = os.environ.get("VELUX_DEVICES_FILE", DEFAULT_STORE)
 
 BRIDGE_DEVICE = {
     "identifiers": ["xiao_mg24_velux_bridge"],
@@ -46,24 +52,26 @@ INDEX_HTML = r"""<!doctype html>
     :root { --bg:#0f1419; --card:#1a222c; --text:#e6edf3; --muted:#8b949e; --accent:#3b82f6; --ok:#22c55e; --warn:#f59e0b; --err:#ef4444; --border:#2b3644; }
     * { box-sizing: border-box; }
     body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); padding:20px; }
-    .wrap { max-width:920px; margin:0 auto; }
+    .wrap { max-width:980px; margin:0 auto; }
     h1 { margin:0 0 6px; font-size:22px; }
     .sub { color:var(--muted); margin-bottom:18px; font-size:13px; }
-    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:14px; margin-bottom:14px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(270px,1fr)); gap:14px; margin-bottom:14px; }
     .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; margin-bottom:14px; }
     .card h2 { margin:0 0 12px; font-size:15px; color:#cbd5e1; }
     .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; background:#263241; }
     .badge.ok { background:rgba(34,197,94,.2); color:var(--ok); }
     .badge.err { background:rgba(239,68,68,.2); color:var(--err); }
     .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-    input, select, button { font-size:14px; padding:8px 12px; border-radius:8px; border:1px solid var(--border); background:#0f1419; color:var(--text); }
-    input[type=text], input[type=password] { flex:1; min-width:200px; }
+    input, select, button { font-size:14px; padding:7px 11px; border-radius:8px; border:1px solid var(--border); background:#0f1419; color:var(--text); }
+    input.namebox { width:190px; }
+    input.addrbox { width:92px; }
+    input[type=password] { flex:1; min-width:200px; }
     button { background:#253142; cursor:pointer; font-weight:600; }
     button:hover { background:#314157; }
     button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
     button.warn { background:rgba(245,158,11,.2); border-color:var(--warn); color:#fcd34d; }
     button.danger { background:rgba(239,68,68,.2); border-color:var(--err); color:#fca5a5; }
-    .dev { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:10px 0; border-top:1px solid var(--border); }
+    .dev { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:12px 0; border-top:1px solid var(--border); }
     .dev:first-of-type { border-top:none; }
     .meta { font-size:12px; color:var(--muted); }
     pre { margin:0; background:#0b0f14; border:1px solid var(--border); border-radius:8px; padding:10px; max-height:240px; overflow:auto; font-size:12px; color:#93c5fd; }
@@ -72,20 +80,22 @@ INDEX_HTML = r"""<!doctype html>
 <body>
 <div class="wrap">
   <h1>Velux 2.4 GHz Bridge</h1>
-  <div class="sub">Seeed Studio XIAO MG24 (Standard &amp; Sense) &middot; MQTT Auto-Discovery &amp; Pairing Console</div>
+  <div class="sub">Unlimited devices stored in <code>/homeassistant/velux/devices.json</code> &middot; Stateless XIAO MG24 radio</div>
 
   <div class="grid">
     <div class="card">
-      <h2>Status</h2>
+      <h2>Status &amp; Sensors</h2>
       <div class="row" style="margin-bottom:8px;">
         <span id="mqttBadge" class="badge">MQTT: …</span>
         <span id="tkBadge" class="badge">Transfer Key: …</span>
         <span id="pairBadge" class="badge" style="display:none;">PAIRING ACTIVE</span>
       </div>
       <div class="meta" id="portInfo">Port: …</div>
+      <div class="meta" id="storeInfo">Storage: …</div>
       <div class="meta" id="tempInfo">Board Temp: …</div>
+      <div class="meta" id="imuInfo"></div>
       <div class="row" style="margin-top:10px;">
-        <button onclick="sendCmd('velux status')">Refresh Status</button>
+        <button onclick="sendCmd('velux status')">Sync Board</button>
         <button onclick="sendCmd('velux sensors')">Read Sensors</button>
         <button onclick="sendCmd('velux sniff on')">Sniff ON</button>
         <button onclick="sendCmd('velux sniff off')">Sniff OFF</button>
@@ -103,20 +113,24 @@ INDEX_HTML = r"""<!doctype html>
   </div>
 
   <div class="card">
-    <h2>Pair New Skylight or Blind</h2>
+    <h2>Add New Skylight or Blind (Unlimited)</h2>
     <div class="row" style="margin-bottom:8px;">
-      <select id="slotSelect"></select>
-      <button class="primary" onclick="pairTx(false)">Pair via KLR 200 / Motor (pair_tx)</button>
-      <button class="warn" onclick="pairTx(true)">Pair New ID (pair_tx new)</button>
-      <button onclick="pairClone()">Clone Remote (pair)</button>
+      <input id="newName" class="namebox" placeholder="e.g. Kitchen Skylight">
+      <select id="newType">
+        <option value="skylight">Skylight</option>
+        <option value="blind">Blind</option>
+      </select>
+      <button class="primary" onclick="addDevice(true)">Add &amp; Pair via KLR 200 / Motor</button>
+      <button onclick="addDevice(false)">Add Only</button>
+      <button class="warn" onclick="sendCmd('velux pair skylight')">Clone Remote (pair)</button>
       <button class="danger" onclick="sendCmd('velux stop_pair')">Stop Pairing</button>
     </div>
-    <div class="meta">Put <strong>one</strong> device in pairing mode first: KLR 200 (<em>Menu &rarr; New product &rarr; Prepare one-way control</em>), or press rear PAIR on a KLI remote for Clone mode.</div>
+    <div class="meta">Generates a unique random address &amp; AES-128 key inside Home Assistant (<code>/homeassistant/velux/devices.json</code>). Put <strong>one</strong> motor in pairing mode before clicking <strong>Add &amp; Pair</strong>.</div>
   </div>
 
   <div class="card">
-    <h2>Devices</h2>
-    <div id="devicesList" class="meta">Waiting for board status…</div>
+    <h2>Devices (<span id="devCount">0</span>)</h2>
+    <div id="devicesList" class="meta">No devices yet.</div>
   </div>
 
   <div class="card">
@@ -125,10 +139,6 @@ INDEX_HTML = r"""<!doctype html>
   </div>
 </div>
 <script>
-const slotSel = document.getElementById('slotSelect');
-['blind','skylight',...Array.from({length:14},(_,i)=>'skylight'+(i+2))].forEach(s=>{
-  const o=document.createElement('option'); o.value=s; o.textContent=s; if(s==='skylight') o.selected=true; slotSel.appendChild(o);
-});
 async function api(path, body) {
   const r = await fetch(path, body ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)} : {});
   return r.json();
@@ -140,15 +150,31 @@ async function saveKey() {
   await sendCmd('velux set_transfer_key ' + k);
   document.getElementById('tkInput').value = '';
 }
-async function pairTx(forceNew) {
-  const s = slotSel.value;
-  await sendCmd('velux pair_tx ' + s + (forceNew ? ' new' : ''));
+async function addDevice(pairNow) {
+  const name = document.getElementById('newName').value.trim() || 'New Skylight';
+  const type = document.getElementById('newType').value;
+  await api('api/add', {name, type, pair_now: pairNow});
+  document.getElementById('newName').value = '';
+  setTimeout(refresh, 300);
 }
-async function pairClone() {
-  await sendCmd('velux pair ' + slotSel.value);
+async function saveDevice(id) {
+  const name = document.getElementById('name-' + id).value.trim();
+  const addr_2w = document.getElementById('addr2w-' + id).value.trim();
+  await api('api/update', {id, name, addr_2w});
+  setTimeout(refresh, 200);
 }
-async function setPos(slot, pct) {
-  await sendCmd('velux ' + slot + ' pos ' + pct);
+async function pairDevice(id) {
+  await api('api/pair', {id});
+  setTimeout(refresh, 300);
+}
+async function deleteDevice(id) {
+  if (!confirm('Remove ' + id + ' from Home Assistant?')) return;
+  await api('api/delete', {id});
+  setTimeout(refresh, 250);
+}
+async function controlDevice(id, action, value) {
+  await api('api/control', {id, action, value});
+  setTimeout(refresh, 250);
 }
 async function refresh() {
   try {
@@ -161,23 +187,36 @@ async function refresh() {
     tk.className = 'badge ' + (st.transfer_key_set ? 'ok' : 'err');
     document.getElementById('pairBadge').style.display = st.pairing ? 'inline-block' : 'none';
     document.getElementById('portInfo').textContent = 'Port: ' + st.port;
-    document.getElementById('tempInfo').textContent = 'Board Temp: ' + (st.die_temp_c !== null ? st.die_temp_c + ' °C' : '…') + (st.imu_ok ? ' · IMU: OK' : ' · IMU: N/A (Standard/No ACK)');
+    document.getElementById('storeInfo').textContent = 'Storage: ' + st.devices_file;
+    document.getElementById('tempInfo').textContent = 'Board Temp: ' + (st.die_temp_c !== null ? st.die_temp_c + ' °C' : '…') + (st.imu_ok ? ' · IMU: OK' : ' · IMU: N/A');
+    const imu = st.imu_data || {};
+    document.getElementById('imuInfo').textContent = st.imu_ok
+      ? `IMU Temp: ${imu.temp_c ?? '…'} °C · Accel(mg): ${imu.ax_mg ?? 0}, ${imu.ay_mg ?? 0}, ${imu.az_mg ?? 0} · Gyro(°/s): ${imu.gx_dps ?? 0}, ${imu.gy_dps ?? 0}, ${imu.gz_dps ?? 0}`
+      : '';
+    if (document.activeElement && (document.activeElement.classList.contains('namebox') || document.activeElement.classList.contains('addrbox'))) return;
+    const entries = Object.values(st.devices || {});
+    document.getElementById('devCount').textContent = entries.length;
     const dl = document.getElementById('devicesList');
-    const entries = Object.values(st.slots || {});
     if (!entries.length) {
-      dl.textContent = 'No paired devices reported yet. Use Pairing above or click Refresh Status.';
+      dl.textContent = 'No devices yet. Use "Add New Skylight or Blind" above or click Sync Board.';
     } else {
       dl.innerHTML = entries.map(d => `
         <div class="dev">
           <div>
-            <strong>${d.name || d.slot}</strong> <span class="badge">${d.slot}</span>
-            <div class="meta">Addr: ${d.addr || '000000'} &middot; Seq: ${d.seq ?? 0} &middot; Pos: ${d.position ?? 0}%</div>
+            <div class="row">
+              <input class="namebox" id="name-${d.id}" value="${(d.name || d.id).replace(/"/g,'&quot;')}" placeholder="Name">
+              <input class="addrbox" id="addr2w-${d.id}" value="${(d.addr_2w || '').replace(/"/g,'&quot;')}" placeholder="2W addr">
+              <button onclick="saveDevice('${d.id}')">Save</button>
+              <button class="warn" onclick="pairDevice('${d.id}')">Pair</button>
+              <button class="danger" onclick="deleteDevice('${d.id}')">Del</button>
+            </div>
+            <div class="meta" style="margin-top:4px;">ID: ${d.id} &middot; ${d.type || 'skylight'} &middot; Addr: ${d.addr} &middot; Seq: ${d.seq ?? 1} &middot; Pos: ${d.position ?? 0}%</div>
           </div>
           <div class="row">
-            <button onclick="sendCmd('velux ${d.slot} open')">Open</button>
-            <button onclick="sendCmd('velux ${d.slot} stop')">Stop</button>
-            <button onclick="sendCmd('velux ${d.slot} close')">Close</button>
-            <input type="range" min="0" max="100" value="${d.position ?? 0}" onchange="setPos('${d.slot}', this.value)">
+            <button onclick="controlDevice('${d.id}','open')">Open</button>
+            <button onclick="controlDevice('${d.id}','stop')">Stop</button>
+            <button onclick="controlDevice('${d.id}','close')">Close</button>
+            <input type="range" min="0" max="100" value="${d.position ?? 0}" onchange="controlDevice('${d.id}','pos',this.value)">
           </div>
         </div>`).join('');
     }
@@ -185,23 +224,53 @@ async function refresh() {
   } catch (e) {}
 }
 refresh();
-setInterval(refresh, 2000);
+setInterval(refresh, 2500);
 </script>
 </body>
 </html>
 """
 
 
-def load_devices():
+def slugify(text):
+    s = re.sub(r"[^a-z0-9]+", "_", (text or "").lower()).strip("_")
+    return s or "device"
+
+
+def load_store():
+    if os.path.exists(DEVICES_FILE):
+        try:
+            with open(DEVICES_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, dict):
+                    return data
+        except Exception as exc:
+            print(f"Failed loading {DEVICES_FILE}: {exc}", flush=True)
+    return {}
+
+
+def save_store(devices):
+    parent = os.path.dirname(DEVICES_FILE)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    tmp = DEVICES_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(devices, f, indent=2)
+    os.replace(tmp, DEVICES_FILE)
+
+
+def load_cfg_hints():
     raw = os.environ.get("VELUX_DEVICES_JSON", "").strip()
+    hints = {}
     if raw:
         try:
             items = json.loads(raw)
-            if isinstance(items, list) and items:
-                return items
-        except json.JSONDecodeError as exc:
-            print(f"Invalid VELUX_DEVICES_JSON ({exc}); using defaults", flush=True)
-    return DEFAULT_DEVICES
+            if isinstance(items, list):
+                for it in items:
+                    if isinstance(it, dict) and it.get("slot"):
+                        hints[it["slot"]] = it
+        except json.JSONDecodeError:
+            pass
+    return hints
 
 
 def find_serial_port():
@@ -233,24 +302,19 @@ def open_serial(port):
 
 
 class VeluxMqttBridge:
-    def __init__(self, port, devices):
+    def __init__(self, port):
         self.port = port
         self.fd = open_serial(port)
-        self.devices = {d["slot"]: d for d in devices if d.get("slot")}
-        self.addr_to_slot = {
-            d["addr_2w"].lower(): d["slot"]
-            for d in devices
-            if d.get("slot") and d.get("addr_2w")
-        }
-        self.slot_states = {}
+        self.cfg_hints = load_cfg_hints()
+        self.devices = load_store()
         self.logs = collections.deque(maxlen=40)
         self.mqtt_connected = False
         self.transfer_key_set = False
         self.pairing = False
         self.die_temp_c = None
         self.imu_ok = False
+        self.imu_data = {}
         self.imu_discovered = False
-        self.discovered_slots = set()
         self.serial_lock = threading.Lock()
         self.state_lock = threading.Lock()
         try:
@@ -284,20 +348,19 @@ class VeluxMqttBridge:
             payload["device_class"] = device_class
         self.client.publish(topic, json.dumps(payload), retain=True)
 
-    def publish_cover_discovery(self, slot, name=None):
-        if not name:
-            name = slot.replace("skylight", "Skylight ").replace("blind", "Blind").strip()
-            if name == "Skylight":
-                name = "Skylight 1"
-        topic = f"{DISCOVERY_PREFIX}/cover/velux_{slot}/config"
+    def publish_cover_discovery(self, dev):
+        did = dev["id"]
+        name = dev.get("name") or did
+        dtype = dev.get("type", "skylight")
+        topic = f"{DISCOVERY_PREFIX}/cover/velux_{did}/config"
         payload = {
             "name": name,
-            "unique_id": f"xiao_mg24_velux_{slot}",
-            "device_class": "window" if "blind" not in slot else "blind",
-            "command_topic": f"{BASE_TOPIC}/{slot}/set",
-            "position_topic": f"{BASE_TOPIC}/{slot}/position",
-            "set_position_topic": f"{BASE_TOPIC}/{slot}/set_position",
-            "state_topic": f"{BASE_TOPIC}/{slot}/state",
+            "unique_id": f"xiao_mg24_velux_{did}",
+            "device_class": "blind" if dtype == "blind" else "window",
+            "command_topic": f"{BASE_TOPIC}/{did}/set",
+            "position_topic": f"{BASE_TOPIC}/{did}/position",
+            "set_position_topic": f"{BASE_TOPIC}/{did}/set_position",
+            "state_topic": f"{BASE_TOPIC}/{did}/state",
             "availability_topic": f"{BASE_TOPIC}/bridge/status",
             "payload_open": "OPEN",
             "payload_close": "CLOSE",
@@ -308,16 +371,18 @@ class VeluxMqttBridge:
             "device": BRIDGE_DEVICE,
         }
         self.client.publish(topic, json.dumps(payload), retain=True)
-        self.client.subscribe(f"{BASE_TOPIC}/{slot}/set")
-        self.client.subscribe(f"{BASE_TOPIC}/{slot}/set_position")
-        self.discovered_slots.add(slot)
-        print(f"Published discovery for '{name}' ({slot})", flush=True)
+        self.client.subscribe(f"{BASE_TOPIC}/{did}/set")
+        self.client.subscribe(f"{BASE_TOPIC}/{did}/set_position")
+        print(f"Published discovery for '{name}' ({did})", flush=True)
+
+    def remove_cover_discovery(self, did):
+        topic = f"{DISCOVERY_PREFIX}/cover/velux_{did}/config"
+        self.client.publish(topic, "", retain=True)
 
     def publish_discovery(self):
-        for slot, dev in self.devices.items():
-            self.publish_cover_discovery(slot, dev.get("name", slot))
+        for dev in list(self.devices.values()):
+            self.publish_cover_discovery(dev)
         self.publish_sensor_discovery("die_temp_c", "Board Temperature", "°C", "temperature")
-        print("Published discovery for 'Board Temperature'", flush=True)
 
     def publish_imu_discovery_if_needed(self):
         if self.imu_discovered:
@@ -330,23 +395,149 @@ class VeluxMqttBridge:
         self.publish_sensor_discovery("gx_dps", "IMU Gyro X", "°/s")
         self.publish_sensor_discovery("gy_dps", "IMU Gyro Y", "°/s")
         self.publish_sensor_discovery("gz_dps", "IMU Gyro Z", "°/s")
-        print("Published discovery for Sense IMU sensors", flush=True)
 
-    def publish_state(self, slot, pos):
+    def publish_state(self, did, pos):
         pos = max(0, min(100, int(pos)))
-        self.client.publish(f"{BASE_TOPIC}/{slot}/position", str(pos), retain=True)
-        self.client.publish(f"{BASE_TOPIC}/{slot}/state", "open" if pos > 0 else "closed", retain=True)
+        self.client.publish(f"{BASE_TOPIC}/{did}/position", str(pos), retain=True)
+        self.client.publish(f"{BASE_TOPIC}/{did}/state", "open" if pos > 0 else "closed", retain=True)
+
+    def _gen_unique_addr(self):
+        used = {d.get("addr", "").lower() for d in self.devices.values()}
+        while True:
+            b = bytearray(secrets.token_bytes(3))
+            if b == b"\x00\x00\x00" or b == b"\xff\xff\xff":
+                b[2] ^= 1
+            h = b.hex()
+            if h not in used:
+                return h
+
+    def add_device(self, name, dtype="skylight", pair_now=False):
+        with self.state_lock:
+            base_id = slugify(name)
+            did = base_id
+            n = 2
+            while did in self.devices:
+                did = f"{base_id}_{n}"
+                n += 1
+            dev = {
+                "id": did,
+                "name": name,
+                "type": "blind" if dtype == "blind" else "skylight",
+                "addr": self._gen_unique_addr(),
+                "key": secrets.token_hex(16),
+                "seq": 1,
+                "position": 0,
+                "addr_2w": "",
+            }
+            self.devices[did] = dev
+            save_store(self.devices)
+        self.publish_cover_discovery(dev)
+        self.publish_state(did, 0)
+        if pair_now:
+            self.pair_device(did)
+        return dev
+
+    def update_device(self, did, name=None, addr_2w=None):
+        with self.state_lock:
+            dev = self.devices.get(did)
+            if not dev:
+                return None
+            if name:
+                dev["name"] = name.strip()
+            if addr_2w is not None:
+                dev["addr_2w"] = addr_2w.strip().lower()
+            save_store(self.devices)
+        self.publish_cover_discovery(dev)
+        return dev
+
+    def delete_device(self, did):
+        with self.state_lock:
+            if did not in self.devices:
+                return False
+            del self.devices[did]
+            save_store(self.devices)
+        self.remove_cover_discovery(did)
+        return True
+
+    def pair_device(self, did):
+        with self.state_lock:
+            dev = self.devices.get(did)
+            if not dev:
+                return False
+            seq = int(dev.get("seq", 1))
+            dev["seq"] = (seq + 1) & 0xFFFF
+            save_store(self.devices)
+            cmd = f"velux pair_tx_raw {dev.get('type', 'skylight')} {dev['addr']} {dev['key']} {seq}"
+        self.send_cli(cmd)
+        return True
+
+    def control_device(self, did, action, value=None):
+        with self.state_lock:
+            dev = self.devices.get(did)
+            if not dev:
+                return False
+            act = (action or "").lower()
+            if act == "open":
+                main0, new_pos = 0x00, 100
+            elif act == "close":
+                main0, new_pos = 0xC8, 0
+            elif act == "stop":
+                main0, new_pos = 0xD2, dev.get("position", 0)
+            elif act in ("pos", "position"):
+                pct = max(0, min(100, int(float(value if value is not None else 50))))
+                main0, new_pos = 200 - pct * 2, pct
+            else:
+                return False
+            seq = int(dev.get("seq", 1))
+            dev["seq"] = (seq + 2) & 0xFFFF
+            dev["position"] = new_pos
+            save_store(self.devices)
+            cmd = f"velux tx_raw {dev.get('type', 'skylight')} {dev['addr']} {dev['key']} {seq} {main0}"
+        self.send_cli(cmd)
+        self.publish_state(did, new_pos)
+        return True
+
+    def import_board_device(self, ev):
+        slot = ev.get("device")
+        addr = str(ev.get("addr", "")).lower()
+        key = str(ev.get("key", "")).lower()
+        if not slot or not addr or addr == "000000" or len(key) != 32:
+            return
+        with self.state_lock:
+            for existing in self.devices.values():
+                if existing.get("addr", "").lower() == addr:
+                    return
+            hint = self.cfg_hints.get(slot, {})
+            name = hint.get("name") or slot.replace("skylight", "Skylight ").replace("blind", "Blind").strip()
+            if name == "Skylight":
+                name = "Skylight 1"
+            did = slot
+            n = 2
+            while did in self.devices:
+                did = f"{slot}_{n}"
+                n += 1
+            dev = {
+                "id": did,
+                "name": name,
+                "type": "blind" if slot == "blind" else "skylight",
+                "addr": addr,
+                "key": key,
+                "seq": int(ev.get("seq", 1)),
+                "position": int(ev.get("position", 0)),
+                "addr_2w": str(hint.get("addr_2w", "")).lower(),
+            }
+            self.devices[did] = dev
+            save_store(self.devices)
+        self.publish_cover_discovery(dev)
+        self.publish_state(did, dev["position"])
+        print(f"Auto-imported '{name}' ({addr}) into {DEVICES_FILE}", flush=True)
 
     def on_connect(self, client, userdata, flags, rc):
         self.mqtt_connected = (rc == 0)
         print(f"MQTT connected (rc={rc}) to {MQTT_HOST}:{MQTT_PORT}", flush=True)
         client.publish(f"{BASE_TOPIC}/bridge/status", "online", retain=True)
         self.publish_discovery()
-        for slot in self.devices:
-            client.subscribe(f"{BASE_TOPIC}/{slot}/set")
-            client.subscribe(f"{BASE_TOPIC}/{slot}/set_position")
         if TRANSFER_KEY and len(TRANSFER_KEY.replace(":", "").replace(" ", "")) == 32:
-            print("Applying configured transfer_key to board...", flush=True)
             self.send_cli(f"velux set_transfer_key {TRANSFER_KEY}")
         self.send_cli("velux status")
         self.send_cli("velux sensors")
@@ -358,35 +549,34 @@ class VeluxMqttBridge:
         parts = msg.topic.split("/")
         if len(parts) < 3 or parts[0] != BASE_TOPIC:
             return
-        slot, action = parts[1], parts[2]
-        if slot not in self.devices:
+        did, action = parts[1], parts[2]
+        if did not in self.devices:
             return
         payload = msg.payload.decode("utf-8", errors="ignore").strip()
         if action == "set":
-            cmd = payload.upper()
-            if cmd == "OPEN":
-                self.send_cli(f"velux {slot} open")
-            elif cmd == "CLOSE":
-                self.send_cli(f"velux {slot} close")
-            elif cmd == "STOP":
-                self.send_cli(f"velux {slot} stop")
+            self.control_device(did, payload.lower())
         elif action == "set_position":
             try:
-                pct = max(0, min(100, int(float(payload))))
-                self.send_cli(f"velux {slot} pos {pct}")
+                self.control_device(did, "pos", payload)
             except ValueError:
                 pass
 
     def get_ui_state(self):
         with self.state_lock:
+            safe_devs = {
+                did: {k: v for k, v in d.items() if k != "key"}
+                for did, d in self.devices.items()
+            }
             return {
                 "port": self.port,
+                "devices_file": DEVICES_FILE,
                 "mqtt_connected": self.mqtt_connected,
                 "transfer_key_set": self.transfer_key_set,
                 "pairing": self.pairing,
                 "die_temp_c": self.die_temp_c,
                 "imu_ok": self.imu_ok,
-                "slots": dict(self.slot_states),
+                "imu_data": dict(self.imu_data),
+                "devices": safe_devs,
                 "logs": list(self.logs),
             }
 
@@ -421,37 +611,29 @@ class VeluxMqttBridge:
                     self.pairing = True
                 elif etype in ("velux_pairing_stopped", "velux_paired"):
                     self.pairing = False
-                if etype in ("velux_status", "velux_state", "velux_remote", "velux_boot", "velux_paired"):
-                    slot = ev.get("device")
-                    if slot and ev.get("paired") and slot not in self.discovered_slots and AUTO_DISCOVER_PAIRED:
-                        self.devices[slot] = {"slot": slot}
-                        self.publish_cover_discovery(slot)
-                    if slot and (slot in self.devices or ev.get("paired")):
-                        with self.state_lock:
-                            self.slot_states[slot] = {
-                                "slot": slot,
-                                "name": self.devices.get(slot, {}).get("name") or slot,
-                                "addr": ev.get("addr", ""),
-                                "seq": ev.get("seq", 0),
-                                "position": ev.get("position", 0),
-                                "paired": bool(ev.get("paired")),
-                            }
-                    if slot in self.devices and "position" in ev:
-                        self.publish_state(slot, ev["position"])
+                if etype in ("velux_status", "velux_boot", "velux_paired") and ev.get("paired") and AUTO_DISCOVER_PAIRED:
+                    self.import_board_device(ev)
                 elif etype == "velux_2w_status":
                     src = str(ev.get("src", "")).lower()
-                    slot = self.addr_to_slot.get(src)
-                    if slot and "position" in ev:
-                        self.publish_state(slot, ev["position"])
+                    if src and "position" in ev:
                         with self.state_lock:
-                            if slot in self.slot_states:
-                                self.slot_states[slot]["position"] = ev["position"]
+                            for did, dev in self.devices.items():
+                                if dev.get("addr_2w", "").lower() == src:
+                                    dev["position"] = int(ev["position"])
+                                    save_store(self.devices)
+                                    self.publish_state(did, dev["position"])
+                                    break
                 elif etype == "velux_sensors":
                     if "die_temp_c" in ev:
                         self.die_temp_c = ev["die_temp_c"]
                         self.client.publish(f"{BASE_TOPIC}/bridge/die_temp_c", str(ev["die_temp_c"]), retain=True)
                     self.imu_ok = bool(ev.get("imu_ok"))
                     if self.imu_ok:
+                        self.imu_data = {
+                            k: ev[k]
+                            for k in ("temp_c", "ax_mg", "ay_mg", "az_mg", "gx_dps", "gy_dps", "gz_dps")
+                            if k in ev
+                        }
                         self.publish_imu_discovery_if_needed()
                         for src_k, dst_k in (
                             ("temp_c", "imu_temp_c"),
@@ -492,17 +674,49 @@ class VeluxMqttBridge:
                 self.wfile.write(raw)
 
             def do_POST(self):
-                if not self.path.endswith("api/cmd"):
-                    self._json(404, {"error": "not found"})
-                    return
                 length = int(self.headers.get("Content-Length", "0"))
                 body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
-                cmd = str(body.get("cmd", "")).strip()
-                if not cmd.startswith("velux "):
-                    self._json(400, {"error": "only velux commands allowed"})
+                if self.path.endswith("api/add"):
+                    dev = bridge.add_device(
+                        str(body.get("name", "New Skylight")),
+                        str(body.get("type", "skylight")),
+                        bool(body.get("pair_now", False)),
+                    )
+                    self._json(200, {"ok": True, "id": dev["id"]})
                     return
-                bridge.send_cli(cmd)
-                self._json(200, {"ok": True, "cmd": cmd})
+                if self.path.endswith("api/update"):
+                    dev = bridge.update_device(
+                        str(body.get("id", "")),
+                        body.get("name"),
+                        body.get("addr_2w"),
+                    )
+                    self._json(200 if dev else 404, {"ok": bool(dev)})
+                    return
+                if self.path.endswith("api/pair"):
+                    ok = bridge.pair_device(str(body.get("id", "")))
+                    self._json(200 if ok else 404, {"ok": ok})
+                    return
+                if self.path.endswith("api/delete"):
+                    ok = bridge.delete_device(str(body.get("id", "")))
+                    self._json(200 if ok else 404, {"ok": ok})
+                    return
+                if self.path.endswith("api/control"):
+                    ok = bridge.control_device(
+                        str(body.get("id", "")),
+                        str(body.get("action", "")),
+                        body.get("value"),
+                    )
+                    self._json(200 if ok else 400, {"ok": ok})
+                    return
+                if self.path.endswith("api/cmd"):
+                    cmd = str(body.get("cmd", "")).strip()
+                    if not cmd.startswith("velux "):
+                        self._json(400, {"error": "only velux commands allowed"})
+                        return
+                    bridge.send_cli(cmd)
+                    self._json(200, {"ok": True, "cmd": cmd})
+                    return
+                self._json(404, {"error": "not found"})
 
         server = http.server.ThreadingHTTPServer(("0.0.0.0", WEB_PORT), Handler)
         print(f"Web UI listening on http://0.0.0.0:{WEB_PORT}", flush=True)
@@ -516,7 +730,6 @@ class VeluxMqttBridge:
 
 
 if __name__ == "__main__":
-    devices = load_devices()
     while True:
         try:
             port = find_serial_port()
@@ -525,4 +738,4 @@ if __name__ == "__main__":
             print(f"{exc} Retrying in 5s...", flush=True)
             time.sleep(5)
     print(f"Using XIAO MG24 serial port: {port}", flush=True)
-    VeluxMqttBridge(port, devices).run()
+    VeluxMqttBridge(port).run()
