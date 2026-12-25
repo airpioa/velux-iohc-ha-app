@@ -131,3 +131,15 @@ Under **Settings → Devices & Services → MQTT → Velux 2.4 GHz Bridge (XIAO 
 - **Skylight doesn't respond from far away:** The firmware runs at **`+20 dBm × 5 bursts`**, but the onboard ceramic antenna is small — use a USB extension cable to place the board closer/away from metal racks and USB 3.0 noise, or attach a 2.4 GHz U.FL antenna.
 - **Deleted devices reappearing on reboot:** Fixed in `v1.5.7+` via `ignored_addrs` in `/homeassistant/velux/keys.json`.
 - **KLR 200 shows error `0x0000001C`:** Power-cycle the KLR 200 batteries (and skylight if needed) for 10 s; avoid sending `0x28`/`0x31` probes to a live working KLR 200.
+
+---
+
+## 11. Add-on Channels (Beta vs Experimental)
+Both add-on channels live side-by-side on the `main` branch:
+- **Beta (`velux_iohc_mqtt`):** stable baseline (`stage: experimental` until live 2-Way issues are resolved).
+- **Experimental (`velux_iohc_mqtt_experimental`):** testing channel for new RF/2-Way fixes (smart `Scan ALL Ch` scanner, `velux 2w_copy`, passive 1W/2W RX sync + rolling code updates).
+- Only run **one** add-on at a time on a single XIAO MG24.
+
+## 12. Passive 1-Way & 2-Way Sync
+- **1-Way remotes:** Any overheard `0xF6` (28 B) or `0xF8` (30 B) frame matching a device in `/homeassistant/velux/devices.json` emits `velux_1w_rx`, advancing its rolling code (`seq`) and updating Home Assistant position/state.
+- **2-Way remotes:** Overheard `0x00` commands emit `velux_2w_cmd_seen` (`opening`/`closing`), and `0x04` status replies emit `velux_2w_status` (`0–100%`). Use **`Scan ALL Ch`** to monitor all three channels (`0 / 5 / 10`), and note `2w_poll` pauses automatically while `Sniff ON` or `Scan ALL Ch` is active.

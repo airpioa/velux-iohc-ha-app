@@ -819,14 +819,14 @@ class VeluxMqttBridge:
                                     dev["moving"] = moving
                                     save_store(self.devices)
                                     st_override = None
-                                    if moving:
+                                    if new_pos >= 100:
+                                        st_override = "open"
+                                    elif new_pos <= 0:
+                                        st_override = "closed"
+                                    elif moving:
                                         if new_pos > old_pos:
                                             st_override = "opening"
                                         elif new_pos < old_pos:
-                                            st_override = "closing"
-                                        elif new_pos == 100:
-                                            st_override = "opening"
-                                        elif new_pos == 0:
                                             st_override = "closing"
                                     self.publish_state(did, new_pos, st_override)
                                     break

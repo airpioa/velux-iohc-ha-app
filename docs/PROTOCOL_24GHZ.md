@@ -68,6 +68,29 @@ The 2.4 GHz 2-Way framing matches the documented EU 868 MHz `io-homecontrol` 2-W
 | `0x03` | 17 B | `0x4b` | Controller → Motor | `STATUS_POLL` (`03 02 00 00`) | **No** (keyless!) |
 | `0x04` | 20 B | `0x8e` | Motor → Controller | `STATUS_REPLY` (`04 <status> <hi> <main0> <moving> 00 00`) | **No** (unencrypted!) |
 | `0x31` | 14 B / 30+ B | `0x08` / `0x0e` | Controller ↔ Pad | `ASK_CHALLENGE` (short) / 2W Key Transfer (with 16B `enc_key`) | Transfer Key |
+| `0x28` | 14 B | `0xC8` (`ctrl2=0x10`) | New Pad → Broadcast | `DISCOVER` (`dst=00 ff fb` or `00 00 3b`) on `ch 0` | No |
+| `0x29` | 23 B | `0xD1` (`ctrl2=0x08`) | Controller → New Pad | `DISCOVER_ACTUATOR_ANSWER` (`ff c0 <pad> 01 cc 00 00`) on `ch 0` | No |
+| `0x2C` | 14 B | `0x48` (`ctrl2=0x30`) | New Pad → Controller | `DISCOVER_ACTUATOR_CONFIRM` on `ch 0` | No |
+| `0x2E` | 15 B | `0x49` (`ctrl2=0x30`) | New Pad → Controller | Discovery follow-up (`payload=0x02`) on `ch 0` | No |
+| `0xFE` | 15 B | `0x89` (`ctrl2=0x08`) | Controller → New Pad | Ack (`payload=0x80`) on `ch 0` | No |
+| `0x46` | 23 B | `0x51` (`ctrl2=0x00`) | New Pad → Controller | `UPLOAD_CONFIG` (`01 00 00 00 03 00 00 00 00`) on `ch 0` | No |
+| `0x47` | 18 B | `0x8C` (`ctrl2=0x00`) | Controller → New Pad | `DOWNLOAD_CONFIG` ack (`00 00 00 00`) on `ch 5` | No |
+| `0x32` | 30 B | `0x18` (`ctrl2=0x04`) | Controller → New Pad | Encrypted 16B 2-Way System Key transfer on `ch 5` | Transfer Key + `0x3C` |
+
+### Verified 2.4 GHz KLR 200 ↔ KLR 100 Copy Handshake
+Captured live between two 2.4 GHz pads (`KLR 200` sender + `KLR 100` receiver):
+1. **Ch 0 (`2425 MHz`):** `0x28` (`dst=00 ff fb` / `00 00 3b`, `ctrl1=0xC8`, `ctrl2=0x10`) → `0x29` answer → `0x2C` (`ctrl2=0x30`) → `0x2E 02` (`ctrl1=0x49, ctrl2=0x30`) → `0xFE 80` ack → `0x46` config request.
+2. **Ch 5 (`2450 MHz`):** `0x47` config ack → **`0x32`** (`PHR=0x1E`, 30 bytes carrying the 16-byte encrypted 2-Way System Key).
+
+> **TX note:** Non-LPM transmissions must preserve `psdu[4]` (`ctrl2`) verbatim — earlier firmware builds overwrote `ctrl2` with `0x00` on non-LPM frames, causing `0x28` (`ctrl2=0x10`) and `0x2C` (`ctrl2=0x30`) to be ignored.
+
+### Passive 1-Way RX & Rolling Code Sync
+Overheard 28-byte LPM 1-Way frames (`PHR=0x1C`, `(ctrl1 & 0x3F) == 0x36`, `appli = 00 01 61`):
+- `psdu[8..10]` = source address (`addr`)
+- `psdu[14]` = `main0` (`0x00` = 100% open, `0xC8` = 0% closed, `0xD2` = stop)
+- `psdu[18..19]` = 16-bit big-endian rolling sequence code (`seq`)
+
+The firmware emits `velux_1w_rx` so the add-on updates both Home Assistant state and the stored rolling counter (`seq + 1`, wrap-safe).
 
 ### Keyless Live Position Polling (`0x03 → 0x04`)
 Because `0x03` (`STATUS_POLL`) and `0x04` (`STATUS_REPLY`) require **no challenge and no System Key**, the bridge sends:
@@ -99,7 +122,9 @@ Firmware emits:
 | `velux status` | Print JSON state for legacy NVM slots |
 | `velux sensors` | Print `die_temp_c`, `uptime_s`, `tx_count`, `rx_crc_ok`, `rssi_dbm`, `channel`, and IMU data |
 | `velux ch <0\|5\|10>` | Switch RX channel (`2425 / 2450 / 2475 MHz`) |
-| `velux sniff <on\|off>` | Toggle verbose raw `[HOP]` / `[EXHAUSTIVE]` frame dumps |
+| `velux sniff <on\|off>` | Toggle verbose raw `[HOP]` / `[EXHAUSTIVE]` frame dumps (pauses `2w_poll`) |
+| `velux scan <on\|off>` | Smart channel scanner (`0 → 5 → 10` every 80 ms when idle; holds on active bursts) |
+| `velux 2w_copy [6-hex-src]` | Impersonate KLR 100 copy handshake (`0x28 → 0x29 → 0x2C+0x2E+0x46 → ch 5`) |
 | `velux set_transfer_key <32-hex>` | Save 1-Way transfer key in Flash NVM |
 | `velux set_2w_key <32-hex> [6-hex-src]` | Load 2-Way System Key into RAM |
 | `velux tx_raw <blind\|skylight> <addr> <key> <seq> <main0>` | Stateless 1-Way command TX |
