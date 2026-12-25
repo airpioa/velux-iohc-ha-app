@@ -727,6 +727,19 @@ class VeluxMqttBridge:
                 elif etype == "velux_2w_status":
                     src = str(ev.get("src", "")).lower()
                     dst = str(ev.get("dst", "")).lower()
+                    if src and dst:
+                        with self.state_lock:
+                            seen = set(a.lower() for a in self.keys.get("seen_2w_addrs", []))
+                            if src not in seen or dst not in seen:
+                                seen.add(src)
+                                seen.add(dst)
+                                self.keys["seen_2w_addrs"] = sorted(seen)
+                                if not self.keys.get("src_2w"):
+                                    self.keys["src_2w"] = src
+                                try:
+                                    save_keys(self.keys)
+                                except Exception:
+                                    pass
                     if "position" in ev:
                         with self.state_lock:
                             for did, dev in self.devices.items():
