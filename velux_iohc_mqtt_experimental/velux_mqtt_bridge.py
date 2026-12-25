@@ -126,8 +126,8 @@ INDEX_HTML = r"""<!doctype html>
         <button class="primary" onclick="save2wKey()">Save 2W</button>
       </div>
       <div class="row" style="margin-bottom:6px;">
-        <button class="warn" onclick="sendCmd('velux 2w_pair')">1. Receive Copy from KLR 200</button>
-        <button onclick="sendCmd('velux 2w_key_req')">2. Send Discover (0x28)</button>
+        <button class="warn" onclick="sendCmd('velux 2w_copy')">1. Copy Key from KLR 200 (Auto)</button>
+        <button onclick="sendCmd('velux 2w_pair')">Listen Only (0x31)</button>
       </div>
       <div class="meta">Click <strong>1. Receive Copy</strong> first, then start <em>Copy control pad</em> on your KLR 200. Captured keys save automatically to <code>/homeassistant/velux/keys.json</code> and reload on every reboot.</div>
     </div>
@@ -727,7 +727,10 @@ class VeluxMqttBridge:
                 etype = ev.get("event")
                 if "transfer_key_set" in ev:
                     self.transfer_key_set = bool(ev["transfer_key_set"])
+                if etype == "velux_2w_copy_started":
+                    self.sniff_active = True
                 if etype == "velux_2w_key_captured" and ev.get("key"):
+                    self.sniff_active = False
                     self.key_2w_set = True
                     self.keys["key_2w"] = ev["key"]
                     if ev.get("src"):
@@ -887,6 +890,8 @@ class VeluxMqttBridge:
                         self._json(400, {"error": "only velux commands allowed"})
                         return
                     parts = cmd.split()
+                    if len(parts) >= 2 and parts[1] in ("2w_copy", "2w_pair"):
+                        bridge.sniff_active = True
                     if len(parts) >= 3 and parts[1] == "sniff":
                         bridge.sniff_active = (parts[2].lower() == "on")
                     if len(parts) >= 3 and parts[1] == "scan" and parts[2].lower() == "on":

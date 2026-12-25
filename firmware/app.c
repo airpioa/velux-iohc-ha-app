@@ -1532,6 +1532,52 @@ static void velux_on_rx_valid_frame(const uint8_t *psdu, uint16_t len)
   g_rx_crc_ok_count++;
   const uint8_t *src = &psdu[8];
 
+  // Auto-handle KLR 100 impersonation during 2w_copy: 0x29 -> send 0x2C + 0x46 -> listen ch 5
+  if (g_velux_2w_copy_mode && len >= 14 && psdu[11] == 0x29
+      && memcmp(&psdu[5], g_velux_2w_src, 3) == 0) {
+    uint8_t klr[3] = { psdu[8], psdu[9], psdu[10] };
+    printf("{\"event\":\"velux_2w_copy_found_pad\",\"pad\":\"%02x%02x%02x\"}\n",
+           klr[0], klr[1], klr[2]);
+    // 1. Send exact verified 0x2C Confirm (14B)
+    uint8_t f2c[14];
+    f2c[0] = 0x01; f2c[1] = 0x69; f2c[2] = 0x6f; f2c[3] = 0x48; f2c[4] = 0x00;
+    memcpy(&f2c[5], klr, 3);
+    memcpy(&f2c[8], g_velux_2w_src, 3);
+    f2c[11] = 0x2c;
+    uint16_t crc = kermit_crc16(f2c, 12);
+    f2c[12] = (uint8_t)(crc & 0xFF);
+    f2c[13] = (uint8_t)(crc >> 8);
+    velux_transmit(f2c, sizeof(f2c), false, 2);
+
+    // 2. Send exact verified 0x46 Config Request (23B)
+    uint8_t f46[23];
+    f46[0] = 0x01; f46[1] = 0x69; f46[2] = 0x6f; f46[3] = 0x51; f46[4] = 0x00;
+    memcpy(&f46[5], klr, 3);
+    memcpy(&f46[8], g_velux_2w_src, 3);
+    f46[11] = 0x46;
+    f46[12] = 0x01; f46[13] = 0x00; f46[14] = 0x00; f46[15] = 0x00;
+    f46[16] = 0x03; f46[17] = 0x00; f46[18] = 0x00; f46[19] = 0x00;
+    f46[20] = 0x00;
+    crc = kermit_crc16(f46, 21);
+    f46[21] = (uint8_t)(crc & 0xFF);
+    f46[22] = (uint8_t)(crc >> 8);
+    velux_transmit(f46, sizeof(f46), false, 2);
+
+    // 3. Lock RX on ch 5 (2450 MHz) to catch 0x47 / 0x31 / 0x32
+    g_velux_scan_mode = false;
+    g_velux_rx_channel = 5;
+    velux_start_fifo_rx();
+    printf("{\"event\":\"velux_2w_copy_sent_46\",\"dst\":\"%02x%02x%02x\",\"channel\":5}\n",
+           klr[0], klr[1], klr[2]);
+    return;
+  }
+
+  if (g_velux_2w_copy_mode && len >= 14 && psdu[11] == 0x47
+      && memcmp(&psdu[5], g_velux_2w_src, 3) == 0) {
+    printf("{\"event\":\"velux_2w_copy_cfg_ack\",\"pad\":\"%02x%02x%02x\"}\n",
+           psdu[8], psdu[9], psdu[10]);
+  }
+
   // Auto-handle 2-Way key-transfer frames (cmd 0x31 / 0x32)
   if (len >= 12 && (psdu[11] == 0x31 || psdu[11] == 0x32)) {
     // Case A: short 0x31 ASK_CHALLENGE from KLR 200 during Copy Control Pad
@@ -1909,6 +1955,32 @@ void cli_velux(sl_cli_command_arg_t *args)
     velux_transmit(f20, sizeof(f20), false, VELUX_DEFAULT_BURSTS);
     printf("{\"event\":\"velux_2w_cmd\",\"dst\":\"%02x%02x%02x\",\"main0\":%u}\n",
            dst[0], dst[1], dst[2], (unsigned int)main0);
+    return;
+  }
+
+  if (strcmp(a0, "2w_copy") == 0) {
+    if (a1 != NULL) {
+      parse_hex_bytes(a1, g_velux_2w_src, 3);
+    }
+    g_velux_scan_mode = false;
+    g_velux_sniff_mode = true;
+    g_velux_2w_copy_mode = true;
+    g_velux_2w_copy_chal_valid = false;
+    g_velux_rx_channel = 0;
+
+    // Exact live-verified 2.4 GHz KLR 100 DISCOVER frame (14B)
+    uint8_t f28[14];
+    f28[0] = 0x01; f28[1] = 0x69; f28[2] = 0x6f; f28[3] = 0xc8; f28[4] = 0x10;
+    f28[5] = 0x00; f28[6] = 0xff; f28[7] = 0xfb;
+    memcpy(&f28[8], g_velux_2w_src, 3);
+    f28[11] = 0x28;
+    uint16_t crc = kermit_crc16(f28, 12);
+    f28[12] = (uint8_t)(crc & 0xFF);
+    f28[13] = (uint8_t)(crc >> 8);
+    velux_transmit(f28, sizeof(f28), false, 3);
+    velux_start_fifo_rx();
+    printf("{\"event\":\"velux_2w_copy_started\",\"src\":\"%02x%02x%02x\",\"channel\":0}\n",
+           g_velux_2w_src[0], g_velux_2w_src[1], g_velux_2w_src[2]);
     return;
   }
 
