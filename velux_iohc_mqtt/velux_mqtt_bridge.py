@@ -578,11 +578,25 @@ class VeluxMqttBridge:
                 return False
             seq = int(dev.get("seq", 1))
             dev["seq"] = (seq + 2) & 0xFFFF
+            old_pos = int(dev.get("position", 0))
             dev["position"] = new_pos
             save_store(self.devices)
             cmd = f"velux tx_raw {dev.get('type', 'skylight')} {dev['addr']} {dev['key']} {seq} {main0}"
+            addr_2w = dev.get("addr_2w", "").strip().lower()
         self.send_cli(cmd)
-        self.publish_state(did, new_pos)
+        if act == "open":
+            self.publish_state(did, old_pos, "opening")
+        elif act == "close":
+            self.publish_state(did, old_pos, "closing")
+        else:
+            self.publish_state(did, new_pos)
+        if addr_2w:
+            src_2w = SRC_2W or self.keys.get("src_2w", "")
+            def _poll_seq(dst=addr_2w, src=src_2w):
+                for wait_s in (2, 4, 6, 8, 10):
+                    time.sleep(wait_s)
+                    self.send_cli(f"velux 2w_poll {dst}" + (f" {src}" if src else ""))
+            threading.Thread(target=_poll_seq, daemon=True).start()
         return True
 
     def import_board_device(self, ev):
