@@ -375,6 +375,7 @@ class VeluxMqttBridge:
         self.key_2w_set = bool(self.keys.get("key_2w"))
         self.pairing = False
         self.sniff_active = False
+        self._settle_timers = {}
         self.die_temp_c = None
         self.sensor_data = {}
         self.imu_ok = False
@@ -417,6 +418,13 @@ class VeluxMqttBridge:
         did = dev["id"]
         name = dev.get("name") or did
         dtype = dev.get("type", "skylight")
+        cover_device = {
+            "identifiers": [f"xiao_mg24_velux_{did}"],
+            "name": name,
+            "manufacturer": "VELUX (via XIAO MG24)",
+            "model": f"2.4 GHz io-homecontrol {'Blind' if dtype == 'blind' else 'Skylight'}",
+            "via_device": "xiao_mg24_velux_bridge",
+        }
         topic = f"{DISCOVERY_PREFIX}/cover/velux_{did}/config"
         payload = {
             "name": name,
@@ -433,7 +441,7 @@ class VeluxMqttBridge:
             "position_open": 100,
             "position_closed": 0,
             "optimistic": False,
-            "device": BRIDGE_DEVICE,
+            "device": cover_device,
         }
         self.client.publish(topic, json.dumps(payload), retain=True)
         # Also expose a standalone numeric % sensor that updates live while opening/closing
@@ -445,7 +453,7 @@ class VeluxMqttBridge:
             "unit_of_measurement": "%",
             "state_topic": f"{BASE_TOPIC}/{did}/position",
             "availability_topic": f"{BASE_TOPIC}/bridge/status",
-            "device": BRIDGE_DEVICE,
+            "device": cover_device,
         }
         self.client.publish(pos_topic, json.dumps(pos_payload), retain=True)
         self.client.subscribe(f"{BASE_TOPIC}/{did}/set")
@@ -479,11 +487,27 @@ class VeluxMqttBridge:
         self.publish_sensor_discovery("gy_dps", "IMU Gyro Y", "°/s")
         self.publish_sensor_discovery("gz_dps", "IMU Gyro Z", "°/s")
 
-    def publish_state(self, did, pos, state_override=None):
+    def publish_state(self, did, pos, state_override=None, settle_to_pos=None):
         pos = max(0, min(100, int(pos)))
         self.client.publish(f"{BASE_TOPIC}/{did}/position", str(pos), retain=True)
         state = state_override or ("open" if pos > 0 else "closed")
         self.client.publish(f"{BASE_TOPIC}/{did}/state", state, retain=True)
+        old_timer = self._settle_timers.pop(did, None)
+        if old_timer:
+            old_timer.cancel()
+        if state in ("opening", "closing"):
+            with self.state_lock:
+                dev = self.devices.get(did) or {}
+                has_2w = bool(dev.get("addr_2w", "").strip())
+                target = int(settle_to_pos) if settle_to_pos is not None else int(dev.get("position", pos))
+            delay = 35.0 if has_2w else 3.0
+            def _settle(d=did, p=target):
+                self._settle_timers.pop(d, None)
+                self.publish_state(d, p)
+            t = threading.Timer(delay, _settle)
+            t.daemon = True
+            self._settle_timers[did] = t
+            t.start()
 
     def _gen_unique_addr(self):
         used = {d.get("addr", "").lower() for d in self.devices.values()}
@@ -588,9 +612,9 @@ class VeluxMqttBridge:
             addr_2w = dev.get("addr_2w", "").strip().lower()
         self.send_cli(cmd)
         if act == "open":
-            self.publish_state(did, old_pos, "opening")
+            self.publish_state(did, old_pos if addr_2w else new_pos, "opening", settle_to_pos=new_pos)
         elif act == "close":
-            self.publish_state(did, old_pos, "closing")
+            self.publish_state(did, old_pos if addr_2w else new_pos, "closing", settle_to_pos=new_pos)
         else:
             self.publish_state(did, new_pos)
         if addr_2w:
