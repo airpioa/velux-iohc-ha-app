@@ -371,6 +371,18 @@ class VeluxMqttBridge:
             "device": BRIDGE_DEVICE,
         }
         self.client.publish(topic, json.dumps(payload), retain=True)
+        # Also expose a standalone numeric % sensor that updates live while opening/closing
+        pos_topic = f"{DISCOVERY_PREFIX}/sensor/velux_{did}_position/config"
+        pos_payload = {
+            "name": f"{name} Position",
+            "unique_id": f"xiao_mg24_velux_{did}_position",
+            "state_class": "measurement",
+            "unit_of_measurement": "%",
+            "state_topic": f"{BASE_TOPIC}/{did}/position",
+            "availability_topic": f"{BASE_TOPIC}/bridge/status",
+            "device": BRIDGE_DEVICE,
+        }
+        self.client.publish(pos_topic, json.dumps(pos_payload), retain=True)
         self.client.subscribe(f"{BASE_TOPIC}/{did}/set")
         self.client.subscribe(f"{BASE_TOPIC}/{did}/set_position")
         print(f"Published discovery for '{name}' ({did})", flush=True)
@@ -378,6 +390,7 @@ class VeluxMqttBridge:
     def remove_cover_discovery(self, did):
         topic = f"{DISCOVERY_PREFIX}/cover/velux_{did}/config"
         self.client.publish(topic, "", retain=True)
+        self.client.publish(f"{DISCOVERY_PREFIX}/sensor/velux_{did}_position/config", "", retain=True)
 
     def publish_discovery(self):
         for dev in list(self.devices.values()):
