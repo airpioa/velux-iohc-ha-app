@@ -1,0 +1,50 @@
+#include <tunables/global>
+
+profile velux_iohc_mqtt_experimental flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+
+  # Capabilities required by s6-overlay and USB/serial access
+  capability,
+  network,
+  signal (send, receive),
+  ptrace (readby, tracedby),
+
+  # S6-Overlay and system runtime
+  /init ix,
+  /bin/** ix,
+  /usr/bin/** ix,
+  /usr/local/bin/** ix,
+  /package/** ix,
+  /run/** rwk,
+  /tmp/** rwk,
+  /var/** rwk,
+  /etc/** r,
+  /proc/** r,
+  /sys/** r,
+
+  # Add-on files & Python/pyocd packages
+  /run.sh rix,
+  /velux_mqtt_bridge.py rix,
+  /firmware/** r,
+  /usr/lib/** mr,
+  /usr/local/lib/** mr,
+  /usr/share/** r,
+  /root/** rwk,
+
+  # Persistent storage & Home Assistant config
+  /data/** rwk,
+  /homeassistant/** rwk,
+  /config/** rwk,
+
+  # USB serial & CMSIS-DAP (pyocd) device nodes
+  /dev/tty rwk,
+  /dev/null rwk,
+  /dev/zero rwk,
+  /dev/urandom r,
+  /dev/random r,
+  /dev/ttyACM* rwk,
+  /dev/ttyUSB* rwk,
+  /dev/serial/** rwk,
+  /dev/bus/usb/** rwk,
+  /dev/pts/** rwk,
+}
