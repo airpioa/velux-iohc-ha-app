@@ -23,7 +23,7 @@ This guide takes you from a brand-new **Seeed Studio XIAO MG24** (standard or **
 1. Add the repository:
    - Click the **Add repository to my Home Assistant instance** button in [`README.md`](../README.md), **or**
    - Go to **Settings → Add-ons → Add-on Store → ⋮ → Repositories** and add:
-     `https://github.com/airpioa/velux-iohc-ha-addon`
+     `https://github.com/airpioa/velux-iohc-ha-app`
 2. Open **Velux 2.4 GHz MQTT Bridge** and click **Install**.
    - The add-on uses Home Assistant's **Debian bookworm** base image so `pyocd` installs from fast prebuilt ARM/x64 wheels.
 3. On the **Info** tab, enable:

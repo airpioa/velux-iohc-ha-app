@@ -2,7 +2,7 @@ name: "Velux 2.4 GHz MQTT Bridge (Beta)"
 description: "Beta v2.0.0: 2.4 GHz Velux control via XIAO MG24 with smart all-channel scanner, passive 1W/2W RX sync, rolling-code auto-sync, KLR 100 copy handshake, and built-in CMSIS-DAP flasher."
 version: "2.2.0"
 slug: "velux_iohc_mqtt"
-url: "https://github.com/airpioa/velux-iohc-ha-addon"
+url: "https://github.com/airpioa/velux-iohc-ha-app"
 stage: experimental
 init: false
 ingress: true

@@ -2,69 +2,42 @@
 
 > **Disclaimer:** This is an independent, clean-room interoperability project and is **not** affiliated with, endorsed by, or supported by VELUX A/S, Somfy, or io-homecontrol. All trademarks (`VELUX®`, `io-homecontrol®`, `KLI 310/311/312`) belong to their respective owners and are used strictly for nominative fair-use identification of compatible hardware. **Motorized skylights can cause injury or severe rain/water damage if operated unattended—use at your own risk.** See [DISCLAIMER.md](DISCLAIMER.md) for full legal, statutory interoperability, and safety notices.
 
-Home Assistant OS app repository for controlling **2.4 GHz Velux skylights & blinds** (AU / NZ / US / CA) using a **Seeed Studio XIAO MG24** or **XIAO MG24 Sense** (`EFR32MG24B220F1536IM48`) over USB-C with **MQTT Auto-Discovery**, **Supervisor MQTT auto-login**, **custom MQTT overrides**, and a **built-in CMSIS-DAP firmware flasher**.
+Home Assistant OS repository for controlling **2.4 GHz Velux skylights & blinds** (`2425 / 2450 / 2475 MHz` — **AU / NZ / US / CA**, not EU 868 MHz) using a **Seeed Studio XIAO MG24** or **XIAO MG24 Sense** (`EFR32MG24B220F1536IM48`) over USB-C.
 
 [![Add repository to my Home Assistant instance.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fairpioa%2Fvelux-iohc-ha-app)
 
+## Channels (Both on `main`)
+- **Beta (`velux_iohc_mqtt`):** recommended channel (`v2.2.0`, **`8 / 8`** Supervisor security rating).
+- **Experimental (`velux_iohc_mqtt_experimental`):** testing channel for bleeding-edge 2-Way / RF fixes (`2.2.0-exp.1`).
+- *(Run only **one** channel at a time on a single XIAO MG24.)*
+
 ## Features
-- **Works with both XIAO MG24 and XIAO MG24 Sense**
-  - Onboard **Board Temperature** sensor (`EMU->TEMP` die temperature) works on **every** XIAO MG24.
-  - If an `LSM6DS3TR-C` IMU is detected (Sense variant), temperature/accel/gyro readings are automatically published; on non-Sense boards, the firmware cleanly reports `imu_ok: false` without slowing down boot or RF.
-- **Unlimited skylights & blinds stored in Home Assistant** (`/homeassistant/velux/devices.json`) — the XIAO MG24 acts as a stateless 2.4 GHz transceiver via `velux tx_raw` / `pair_tx_raw` (no 16-device Flash limit, zero Flash wear on TX, easy backups via Home Assistant). Legacy on-board paired devices are automatically imported into `/homeassistant/velux/devices.json` on first connect!
-- **Built-in Web UI (Home Assistant Ingress)** — open **Velux Bridge** right from the Home Assistant sidebar to add/rename/delete unlimited devices, set optional 2-Way status addresses, save the 1-Way transfer key, trigger pairing, test Open/Close/Stop/0–100%, check Board Temperature & Sense IMU data, toggle sniff mode, and view live JSON events!
-- **Auto-discovery of paired devices** (`auto_discover_paired: true`) — any paired slot stored in the board's Flash automatically becomes a Home Assistant cover entity.
-- **Built-in firmware flasher** (`flash_firmware_on_start: true`) using `pyocd` over the XIAO MG24's built-in CMSIS-DAP interface (`2886:0062`) — flashes the bundled `velux.hex` directly from Home Assistant!
-- **Supervisor MQTT auto-login OR custom MQTT broker config**
+- **Max `8 / 8` Home Assistant Security Rating:** custom least-privilege `apparmor.txt` profile + Ingress Web UI + official `s6-rc.d` longrun service on top of Home Assistant's official Debian base image.
+- **Separate MQTT devices:** creates a **Radio Bridge** device (temperature, uptime, TX/RX counts, RSSI, channel, optional Sense IMU) plus **one dedicated MQTT device per Velux skylight/blind** (cover + numeric `%` Position sensor, linked via `via_device`).
+- **Auto-settle `opening` / `closing` states:** covers never stay stuck on `opening` / `closing` (3 s without `addr_2w`, 35 s fallback with `addr_2w`, cancelled immediately on live `0x04` updates).
+- **Smart all-channel scanner (`Scan ALL Ch`):** hops `Ch 0 → Ch 5 → Ch 10` every 80 ms when idle, locks onto active bursts, and pauses `2w_poll` automatically while scanning/sniffing.
+- **Passive 1-Way & 2-Way RX sync:** overheard 1-Way frames (`velux_1w_rx`) update Home Assistant state and advance rolling sequence codes (`seq + 1`, wrap-safe); overheard 2-Way `0x00` commands and `0x04` status replies update cover state live.
+- **Keyless live 2-Way status polling (`0x03 → 0x04`):** reads `0–100%` position replies without needing a 2-Way System Key.
+- **Unlimited skylights & blinds** stored locally in `/homeassistant/velux/devices.json` (stateless `+20 dBm` 1-Way TX via `tx_raw` / `pair_tx_raw`).
+- **Built-in CMSIS-DAP firmware flasher (`pyocd`):** toggle `flash_firmware_on_start: true` for one boot to flash the bundled `velux.hex` directly from Home Assistant.
+- **Sanitized diagnostics (`GET /api/diagnostics`)** & in-app **`CHANGELOG.md`**.
+- **Works with both XIAO MG24 and XIAO MG24 Sense** (`EMU->TEMP` die temperature on all variants; `LSM6DS3TR-C` IMU auto-probed cleanly).
 
 ## Installation
-1. Click the **Add repository to my Home Assistant instance** button above (or manually add `https://github.com/airpioa/velux-iohc-ha-app` under **Settings → Add-ons → Add-on Store → ⋮ → Repositories**).
-2. Install **Velux 2.4 GHz MQTT Bridge**.
+1. Click **Add repository to my Home Assistant instance** above (or manually add `https://github.com/airpioa/velux-iohc-ha-app` under **Settings → Add-ons → Add-on Store → ⋮ → Repositories**).
+2. Install **Velux 2.4 GHz MQTT Bridge (Beta)**.
 3. Plug your **Seeed Studio XIAO MG24** (or **Sense**) into your Home Assistant host (if using Proxmox, pass through USB device `2886:0062`).
-4. In the app **Configuration** tab:
-   - Leave `serial_port` blank to auto-detect, **or** set your exact `/dev/serial/by-id/usb-Seeed_Studio_XIAO_MG24_...` path (recommended if you also have a Zigbee/Z-Wave USB stick on `/dev/ttyACM0`).
-   - Leave `mqtt_host` / `mqtt_user` / `mqtt_password` blank to **automatically use Home Assistant Supervisor's Mosquitto broker credentials**, or fill them in to use a **custom MQTT broker**.
-   - *(Optional)* Set `flash_firmware_on_start: true` for one boot to flash the bundled `velux.hex` onto a blank XIAO MG24, then turn it back to `false` (it will also automatically skip flashing on subsequent restarts if you disable it after flashing).
-   - Add/rename your skylights in the `devices` list.
-5. Start the app (enable **Start on boot** & **Watchdog**).
-
-## Pairing Skylights & Blinds
-
-You can pair everything directly from the **Velux Bridge Web UI** (click **OPEN WEB UI** on the app page or enable **Show in sidebar**) — no serial terminal needed!
-
-### 1. Set the 1-Way Transfer Key (one-time setup)
-Either paste your 32-hex 1-Way transfer key into the **`transfer_key`** field in the app **Configuration** tab (applied automatically on startup), or enter it inside the **Web UI → 1-Way Transfer Key** box.
-*(The 16-byte 1-Way transfer key is publicly documented in community projects such as [`rspaargaren/iohomecontrol`](https://github.com/rspaargaren/iohomecontrol).)*
-
-### 2. Pair each device into its own slot (`blind`, `skylight`, `skylight2`..`skylight15`)
-- **Option A — With a KLR 200 touchscreen (keeps KLR 200 working):**
-  1. On the KLR 200: **Menu → New product → Prepare one-way control → Choose products** and select **one** skylight/blind at a time.
-  2. In the **Web UI**, select the slot (`skylight`, `skylight2`, …) and click **Pair via KLR 200 / Motor (`pair_tx`)** (or run `velux pair_tx skylight`).
-- **Option B — Clone an existing KLI 310 / 311 / 312 wall switch (keeps wall switch working):**
-  1. In the **Web UI**, select the slot and click **Clone Remote (`pair`)** (or run `velux pair skylight`).
-  2. Press the recessed **PAIR** button on the back of that remote for ~1 second.
-- **Option C — Direct to motor (no remote needed):**
-  1. Hold the motor's **RESET/PAIR** button ~10 s until it jogs to open its 10-minute pairing window.
-  2. In the **Web UI**, select the slot and click **Pair via KLR 200 / Motor (`pair_tx`)**.
-
-### 3. Auto-Discover in Home Assistant
-With `auto_discover_paired: true` (default), every paired slot is **automatically added** as a Home Assistant cover entity right after pairing (or on app startup).
-
-## Configuration Options
-
-| Option | Default | Description |
-| :--- | :--- | :--- |
-| `serial_port` | `""` | USB serial picker dropdown (leave blank to auto-detect XIAO MG24) |
-| `transfer_key` | `""` | Optional 32-hex 1-Way transfer key (masked; auto-applied on startup) |
-| `auto_discover_paired` | `true` | Automatically add all paired board slots as Home Assistant covers |
-| `flash_firmware_on_start` | `false` | Flash bundled `velux.hex` via built-in `pyocd` CMSIS-DAP flasher on startup |
-| `discovery_prefix` | `homeassistant` | Home Assistant MQTT discovery prefix |
-| `base_topic` | `velux` | Base MQTT topic for commands & state |
-| `mqtt_host` | `""` | Custom MQTT broker host (leave blank to use Supervisor MQTT) |
-| `mqtt_port` | `1883` | Custom MQTT broker port |
-| `mqtt_user` | `""` | Custom MQTT username (leave blank to use Supervisor MQTT) |
-| `mqtt_password` | `""` | Custom MQTT password (leave blank to use Supervisor MQTT) |
-| `devices` | `[skylight, skylight2]` | List of `{ slot, name, addr_2w }` entries to auto-discover |
+4. In **Configuration**:
+   - Leave `serial_port` blank to auto-detect, **or** pick your `/dev/serial/by-id/usb-Seeed_Studio_XIAO_MG24_...` path.
+   - Leave `mqtt_host` / `mqtt_user` / `mqtt_password` blank to **auto-use Supervisor's Mosquitto broker**, or fill them in for a custom broker.
+   - *(Optional)* Set `flash_firmware_on_start: true` for one boot to flash the bundled `velux.hex`, then set it back to `false`.
+5. Start the app (enable **Start on boot** & **Watchdog**), then open **Velux Bridge** from the sidebar to enter your 1-Way transfer key and pair your skylights/blinds.
 
 ## Documentation
-- **[Full Setup Guide (`docs/SETUP.md`)](docs/SETUP.md)** — hardware, Proxmox USB passthrough, flashing, pairing unlimited skylights/blinds, keyless live 2-Way `0x03 → 0x04` polling, auto-discovered sensors, and troubleshooting.
-- **[2.4 GHz Protocol Notes (`docs/PROTOCOL_24GHZ.md`)](docs/PROTOCOL_24GHZ.md)** — PHY layer, 1-Way stateless framing, live-verified 2.4 GHz 2-Way frames (`0x00`/`0x03`/`0x04`/`0x3C`/`0x3D`/`0x31`), crypto, and serial CLI reference.
+- **[Full Setup Guide (`docs/SETUP.md`)](docs/SETUP.md)** — hardware, Proxmox USB passthrough, flashing, pairing, keyless 2-Way polling, passive 1W/2W sync, and troubleshooting.
+- **[2.4 GHz Protocol Notes (`docs/PROTOCOL_24GHZ.md`)](docs/PROTOCOL_24GHZ.md)** — PHY layer, 1-Way/2-Way framing, live-verified KLR 200 ↔ KLR 100 copy sequence, passive 1-Way LPM layout, and serial CLI reference.
+- **[Firmware Source (`firmware/README.md`)](firmware/README.md)** — EFR32MG24 Simplicity SDK `2026.12.0` sources, patches, and build scripts (`scripts/`).
+- **[Contributing (`CONTRIBUTING.md`)](CONTRIBUTING.md)** · **[Security Policy (`SECURITY.md`)](SECURITY.md)** · **[Disclaimer (`DISCLAIMER.md`)](DISCLAIMER.md)**
+
+## License
+Apache-2.0. Based on the clean-room `xiao-mg24-iohc-24ghz` interoperability project (with 2-Way framing & crypto reference from `rspaargaren/iown-home`).

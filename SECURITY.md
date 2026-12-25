@@ -2,27 +2,28 @@
 
 ## Supported Versions
 
-Only the latest `1.5.x` release of the **Velux 2.4 GHz MQTT Bridge** add-on receives security fixes and bug fixes.
+Only the latest `2.x` releases of **Velux 2.4 GHz MQTT Bridge** (Beta & Experimental) receive security fixes and bug fixes.
 
 | Version | Supported |
 | ------- | --------- |
-| 1.5.x   | :white_check_mark: |
-| < 1.5.0 | :x: |
+| 2.x     | :white_check_mark: |
+| < 2.0.0 | :x: |
 
 ## Reporting a Vulnerability
 
 **Please do not report security vulnerabilities in public GitHub issues or forum posts.**
 
 Instead, please report them privately using **GitHub Private Vulnerability Reporting**:
-1. Go to the **Security** tab of this repository.
+1. Go to the **Security** tab of `airpioa/velux-iohc-ha-app`.
 2. Click **Report a vulnerability**.
-3. Include a clear description, add-on version, and steps to reproduce.
+3. Include a clear description, add-on version, and steps to reproduce. *(You can also attach the sanitized output of `GET /api/diagnostics`.)*
 
-If you are unsure whether something is a security issue (for example, accidental exposure of Home Assistant Ingress/MQTT endpoints, command injection in the serial bridge, unsafe firmware flashing, or unexpected motor actuation), report it privately first.
+If you are unsure whether something is a security issue (for example, accidental exposure of Home Assistant Ingress/MQTT endpoints, command injection in the serial bridge, AppArmor bypasses, unsafe firmware flashing, or unexpected motor actuation), report it privately first.
 
 ## What Is *In* Scope
-- Issues in the Home Assistant add-on, Ingress Web UI, or MQTT bridge (e.g., injection, auth/exposure bugs, path traversal, secret leakage in logs).
-- Issues in the bundled firmware that could cause unintended motor movement, unsafe RF behavior, or crashes.
+- Issues in either add-on (`velux_iohc_mqtt` or `velux_iohc_mqtt_experimental`), the Ingress Web UI, or the MQTT bridge (e.g., injection, auth/exposure bugs, path traversal, secret leakage in logs or diagnostics).
+- Issues in `apparmor.txt` or `rootfs/etc/s6-overlay/` that weaken container isolation.
+- Issues in the bundled firmware (`firmware/app.c` / `velux.hex`) that could cause unintended motor movement, unsafe RF behavior, or crashes.
 - Accidental personal keys or credentials committed to the repository.
 
 ## What Is *Out* Scope
@@ -39,4 +40,4 @@ When reporting issues, **do not include** your personal:
 - MQTT usernames, passwords, or Home Assistant tokens
 
 ## Safety Note
-Motorized skylights and blinds can cause injury or rain/water damage if operated unexpectedly. Treat any bug that could trigger unintended movement as high priority. See `DISCLAIMER.md` for full safety and legal notices.
+Motorized skylights and blinds can cause injury or rain/water damage if operated unexpectedly. Treat any bug that could trigger unintended movement as high priority. See [DISCLAIMER.md](DISCLAIMER.md) for full safety and legal notices.
