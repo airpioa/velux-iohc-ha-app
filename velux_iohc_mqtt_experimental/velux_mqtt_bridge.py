@@ -598,6 +598,8 @@ class VeluxMqttBridge:
             def _poll_seq(dst=addr_2w, src=src_2w):
                 for wait_s in (2, 4, 6, 8, 10):
                     time.sleep(wait_s)
+                    if self.sniff_active:
+                        return
                     self.send_cli(f"velux 2w_poll {dst}" + (f" {src}" if src else ""))
             threading.Thread(target=_poll_seq, daemon=True).start()
         return True
