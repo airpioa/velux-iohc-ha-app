@@ -28,6 +28,8 @@ DISCOVERY_PREFIX = os.environ.get("MQTT_DISCOVERY_PREFIX", "homeassistant")
 BASE_TOPIC = os.environ.get("VELUX_MQTT_TOPIC", "velux")
 AUTO_DISCOVER_PAIRED = os.environ.get("VELUX_AUTO_DISCOVER", "true").lower() in ("1", "true", "yes")
 TRANSFER_KEY = os.environ.get("VELUX_TRANSFER_KEY", "").strip()
+KEY_2W = os.environ.get("VELUX_2W_KEY", "").strip()
+SRC_2W = os.environ.get("VELUX_2W_SRC", "").strip()
 WEB_PORT = int(os.environ.get("VELUX_WEB_PORT", "8099"))
 
 DEFAULT_STORE = "/homeassistant/velux/devices.json"
@@ -93,21 +95,34 @@ INDEX_HTML = r"""<!doctype html>
       <div class="meta" id="portInfo">Port: …</div>
       <div class="meta" id="storeInfo">Storage: …</div>
       <div class="meta" id="tempInfo">Board Temp: …</div>
+      <div class="meta" id="diagInfo"></div>
       <div class="meta" id="imuInfo"></div>
       <div class="row" style="margin-top:10px;">
         <button onclick="sendCmd('velux status')">Sync Board</button>
         <button onclick="sendCmd('velux sensors')">Read Sensors</button>
+        <button onclick="sendCmd('velux ch 0')">Ch 0</button>
+        <button onclick="sendCmd('velux ch 5')">Ch 5</button>
+        <button onclick="sendCmd('velux ch 10')">Ch 10</button>
         <button onclick="sendCmd('velux sniff on')">Sniff ON</button>
         <button onclick="sendCmd('velux sniff off')">Sniff OFF</button>
       </div>
     </div>
 
     <div class="card">
-      <h2>1-Way Transfer Key</h2>
-      <div class="meta" style="margin-bottom:8px;">One-time 32-hex key (stored in board Flash NVM). Also configurable in the add-on Configuration tab.</div>
-      <div class="row">
+      <h2>Keys (Stored Locally, Never in Git)</h2>
+      <div class="meta" style="margin-bottom:6px;">1-Way Transfer Key (32 hex chars):</div>
+      <div class="row" style="margin-bottom:10px;">
         <input id="tkInput" type="password" placeholder="32 hex chars">
-        <button class="primary" onclick="saveKey()">Save Key</button>
+        <button class="primary" onclick="saveKey()">Save 1W</button>
+      </div>
+      <div class="meta" style="margin-bottom:6px;">2-Way System Key (32 hex) + Optional Controller Addr (6 hex):</div>
+      <div class="row" style="margin-bottom:8px;">
+        <input id="k2wInput" type="password" placeholder="2-Way 32 hex key">
+        <input id="src2wInput" class="addrbox" placeholder="Src 6 hex">
+        <button class="primary" onclick="save2wKey()">Save 2W</button>
+      </div>
+      <div class="row">
+        <button class="warn" onclick="sendCmd('velux 2w_pair')">Capture 2W Key (Copy Control Pad)</button>
       </div>
     </div>
   </div>
@@ -150,6 +165,13 @@ async function saveKey() {
   await sendCmd('velux set_transfer_key ' + k);
   document.getElementById('tkInput').value = '';
 }
+async function save2wKey() {
+  const k = document.getElementById('k2wInput').value.trim();
+  const s = document.getElementById('src2wInput').value.trim();
+  if (!k) return;
+  await sendCmd('velux set_2w_key ' + k + (s ? ' ' + s : ''));
+  document.getElementById('k2wInput').value = '';
+}
 async function addDevice(pairNow) {
   const name = document.getElementById('newName').value.trim() || 'New Skylight';
   const type = document.getElementById('newType').value;
@@ -189,6 +211,8 @@ async function refresh() {
     document.getElementById('portInfo').textContent = 'Port: ' + st.port;
     document.getElementById('storeInfo').textContent = 'Storage: ' + st.devices_file;
     document.getElementById('tempInfo').textContent = 'Board Temp: ' + (st.die_temp_c !== null ? st.die_temp_c + ' °C' : '…') + (st.imu_ok ? ' · IMU: OK' : ' · IMU: N/A');
+    const sd = st.sensor_data || {};
+    document.getElementById('diagInfo').textContent = `Uptime: ${sd.uptime_s ?? '…'}s · TX: ${sd.tx_count ?? 0} · RX CRC-OK: ${sd.rx_crc_ok ?? 0} · RSSI: ${sd.rssi_dbm ?? '…'} dBm · Ch: ${sd.channel ?? 0}`;
     const imu = st.imu_data || {};
     document.getElementById('imuInfo').textContent = st.imu_ok
       ? `IMU Temp: ${imu.temp_c ?? '…'} °C · Accel(mg): ${imu.ax_mg ?? 0}, ${imu.ay_mg ?? 0}, ${imu.az_mg ?? 0} · Gyro(°/s): ${imu.gx_dps ?? 0}, ${imu.gy_dps ?? 0}, ${imu.gz_dps ?? 0}`
@@ -208,6 +232,7 @@ async function refresh() {
               <input class="addrbox" id="addr2w-${d.id}" value="${(d.addr_2w || '').replace(/"/g,'&quot;')}" placeholder="2W addr">
               <button onclick="saveDevice('${d.id}')">Save</button>
               <button class="warn" onclick="pairDevice('${d.id}')">Pair</button>
+              ${d.addr_2w ? `<button onclick="sendCmd('velux 2w_poll ${d.addr_2w}')">2W Poll</button>` : ''}
               <button class="danger" onclick="deleteDevice('${d.id}')">Del</button>
             </div>
             <div class="meta" style="margin-top:4px;">ID: ${d.id} &middot; ${d.type || 'skylight'} &middot; Addr: ${d.addr} &middot; Seq: ${d.seq ?? 1} &middot; Pos: ${d.position ?? 0}%</div>
@@ -312,6 +337,7 @@ class VeluxMqttBridge:
         self.transfer_key_set = False
         self.pairing = False
         self.die_temp_c = None
+        self.sensor_data = {}
         self.imu_ok = False
         self.imu_data = {}
         self.imu_discovered = False
@@ -396,6 +422,11 @@ class VeluxMqttBridge:
         for dev in list(self.devices.values()):
             self.publish_cover_discovery(dev)
         self.publish_sensor_discovery("die_temp_c", "Board Temperature", "°C", "temperature")
+        self.publish_sensor_discovery("uptime_s", "Bridge Uptime", "s", "duration")
+        self.publish_sensor_discovery("tx_count", "RF TX Count")
+        self.publish_sensor_discovery("rx_crc_ok", "RF RX CRC-OK")
+        self.publish_sensor_discovery("rssi_dbm", "RF RSSI", "dBm", "signal_strength")
+        self.publish_sensor_discovery("channel", "RF RX Channel")
 
     def publish_imu_discovery_if_needed(self):
         if self.imu_discovered:
@@ -552,6 +583,8 @@ class VeluxMqttBridge:
         self.publish_discovery()
         if TRANSFER_KEY and len(TRANSFER_KEY.replace(":", "").replace(" ", "")) == 32:
             self.send_cli(f"velux set_transfer_key {TRANSFER_KEY}")
+        if KEY_2W and len(KEY_2W.replace(":", "").replace(" ", "")) == 32:
+            self.send_cli(f"velux set_2w_key {KEY_2W}" + (f" {SRC_2W}" if SRC_2W else ""))
         self.send_cli("velux status")
         self.send_cli("velux sensors")
 
@@ -587,6 +620,7 @@ class VeluxMqttBridge:
                 "transfer_key_set": self.transfer_key_set,
                 "pairing": self.pairing,
                 "die_temp_c": self.die_temp_c,
+                "sensor_data": dict(self.sensor_data),
                 "imu_ok": self.imu_ok,
                 "imu_data": dict(self.imu_data),
                 "devices": safe_devs,
@@ -643,9 +677,15 @@ class VeluxMqttBridge:
                                     self.publish_state(did, dev["position"])
                                     break
                 elif etype == "velux_sensors":
-                    if "die_temp_c" in ev:
-                        self.die_temp_c = ev["die_temp_c"]
-                        self.client.publish(f"{BASE_TOPIC}/bridge/die_temp_c", str(ev["die_temp_c"]), retain=True)
+                    self.sensor_data = {
+                        k: ev[k]
+                        for k in ("die_temp_c", "uptime_s", "tx_count", "rx_crc_ok", "rssi_dbm", "channel")
+                        if k in ev
+                    }
+                    for k, v in self.sensor_data.items():
+                        if k == "die_temp_c":
+                            self.die_temp_c = v
+                        self.client.publish(f"{BASE_TOPIC}/bridge/{k}", str(v), retain=True)
                     self.imu_ok = bool(ev.get("imu_ok"))
                     if self.imu_ok:
                         self.imu_data = {
