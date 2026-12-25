@@ -1538,9 +1538,9 @@ static void velux_on_rx_valid_frame(const uint8_t *psdu, uint16_t len)
     uint8_t klr[3] = { psdu[8], psdu[9], psdu[10] };
     printf("{\"event\":\"velux_2w_copy_found_pad\",\"pad\":\"%02x%02x%02x\"}\n",
            klr[0], klr[1], klr[2]);
-    // 1. Send exact verified 0x2C Confirm (14B)
+    // 1. Send exact verified 0x2C Confirm (14B, ctrl2=0x30)
     uint8_t f2c[14];
-    f2c[0] = 0x01; f2c[1] = 0x69; f2c[2] = 0x6f; f2c[3] = 0x48; f2c[4] = 0x00;
+    f2c[0] = 0x01; f2c[1] = 0x69; f2c[2] = 0x6f; f2c[3] = 0x48; f2c[4] = 0x30;
     memcpy(&f2c[5], klr, 3);
     memcpy(&f2c[8], g_velux_2w_src, 3);
     f2c[11] = 0x2c;
@@ -1548,6 +1548,18 @@ static void velux_on_rx_valid_frame(const uint8_t *psdu, uint16_t len)
     f2c[12] = (uint8_t)(crc & 0xFF);
     f2c[13] = (uint8_t)(crc >> 8);
     velux_transmit(f2c, sizeof(f2c), false, 2);
+
+    // 1b. Send exact verified 0x2E 02 (15B, ctrl1=0x49, ctrl2=0x30)
+    uint8_t f2e[15];
+    f2e[0] = 0x01; f2e[1] = 0x69; f2e[2] = 0x6f; f2e[3] = 0x49; f2e[4] = 0x30;
+    memcpy(&f2e[5], klr, 3);
+    memcpy(&f2e[8], g_velux_2w_src, 3);
+    f2e[11] = 0x2e;
+    f2e[12] = 0x02;
+    crc = kermit_crc16(f2e, 13);
+    f2e[13] = (uint8_t)(crc & 0xFF);
+    f2e[14] = (uint8_t)(crc >> 8);
+    velux_transmit(f2e, sizeof(f2e), false, 2);
 
     // 2. Send exact verified 0x46 Config Request (23B)
     uint8_t f46[23];
@@ -1968,13 +1980,19 @@ void cli_velux(sl_cli_command_arg_t *args)
     g_velux_2w_copy_chal_valid = false;
     g_velux_rx_channel = 0;
 
-    // Exact live-verified 2.4 GHz KLR 100 DISCOVER frame (14B)
+    // Exact live-verified 2.4 GHz KLR 100 DISCOVER frames (14B, dst=00 ff fb & 00 00 3b)
     uint8_t f28[14];
     f28[0] = 0x01; f28[1] = 0x69; f28[2] = 0x6f; f28[3] = 0xc8; f28[4] = 0x10;
     f28[5] = 0x00; f28[6] = 0xff; f28[7] = 0xfb;
     memcpy(&f28[8], g_velux_2w_src, 3);
     f28[11] = 0x28;
     uint16_t crc = kermit_crc16(f28, 12);
+    f28[12] = (uint8_t)(crc & 0xFF);
+    f28[13] = (uint8_t)(crc >> 8);
+    velux_transmit(f28, sizeof(f28), false, 3);
+
+    f28[5] = 0x00; f28[6] = 0x00; f28[7] = 0x3b;
+    crc = kermit_crc16(f28, 12);
     f28[12] = (uint8_t)(crc & 0xFF);
     f28[13] = (uint8_t)(crc >> 8);
     velux_transmit(f28, sizeof(f28), false, 3);
