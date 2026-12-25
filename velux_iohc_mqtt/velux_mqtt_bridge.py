@@ -726,10 +726,12 @@ class VeluxMqttBridge:
                     self.import_board_device(ev)
                 elif etype == "velux_2w_status":
                     src = str(ev.get("src", "")).lower()
-                    if src and "position" in ev:
+                    dst = str(ev.get("dst", "")).lower()
+                    if "position" in ev:
                         with self.state_lock:
                             for did, dev in self.devices.items():
-                                if dev.get("addr_2w", "").lower() == src:
+                                a2 = dev.get("addr_2w", "").lower()
+                                if a2 and (a2 == src or a2 == dst):
                                     dev["position"] = int(ev["position"])
                                     save_store(self.devices)
                                     self.publish_state(did, dev["position"])
@@ -852,8 +854,26 @@ class VeluxMqttBridge:
     def run(self):
         threading.Thread(target=self.serial_reader, daemon=True).start()
         self.start_web_ui()
+        # Auto-poll devices that have addr_2w set (every 30s)
+        threading.Thread(target=self.auto_poll_loop, daemon=True).start()
         self.client.connect(MQTT_HOST, MQTT_PORT, keepalive=60)
         self.client.loop_forever()
+
+    def auto_poll_loop(self):
+        time.sleep(8)
+        while True:
+            src_2w = SRC_2W or self.keys.get("src_2w", "")
+            with self.state_lock:
+                targets = [
+                    (d.get("addr_2w", "").strip().lower(), src_2w)
+                    for d in self.devices.values()
+                    if d.get("addr_2w", "").strip()
+                ]
+            for dst, src in targets:
+                if dst:
+                    self.send_cli(f"velux 2w_poll {dst}" + (f" {src}" if src else ""))
+                    time.sleep(1.0)
+            time.sleep(30.0)
 
 
 if __name__ == "__main__":
