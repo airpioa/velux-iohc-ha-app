@@ -36,6 +36,11 @@ jobs:
             exit 1
           fi
 
+      - name: Lint Python with ruff
+        run: |
+          pip install --quiet ruff
+          ruff check velux_iohc_mqtt/velux_mqtt_bridge.py velux_iohc_mqtt_experimental/velux_mqtt_bridge.py tests/test_bridge.py --select E,F,W --ignore E501
+
       - name: Run repository checks
         run: bash scripts/test.sh
 

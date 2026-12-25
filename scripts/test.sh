@@ -79,7 +79,10 @@ for addon in velux_iohc_mqtt velux_iohc_mqtt_experimental; do
   echo "  [OK] ${ap}"
 done
 
-echo "=== 6. Hygiene / secrets guard ==="
+echo "=== 6. Unit tests ==="
+python3 -m unittest discover -s tests -v
+
+echo "=== 7. Hygiene / secrets guard ==="
 for forbidden in firmware/velux_secrets.h firmware/config/rail/slc_args.json firmware/cmake_gcc/build; do
   if [ -e "${forbidden}" ]; then
     echo "ERROR: forbidden file/dir present: ${forbidden}" >&2

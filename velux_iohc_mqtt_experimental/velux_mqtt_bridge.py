@@ -384,7 +384,7 @@ class VeluxMqttBridge:
         self.serial_lock = threading.Lock()
         self.state_lock = threading.Lock()
         try:
-            self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION1, client_id="xiao-mg24-velux")
+            self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="xiao-mg24-velux")
         except AttributeError:
             self.client = mqtt.Client(client_id="xiao-mg24-velux")
         if MQTT_USER:
@@ -665,9 +665,10 @@ class VeluxMqttBridge:
         self.publish_state(did, dev["position"])
         print(f"Auto-imported '{name}' ({addr}) into {DEVICES_FILE}", flush=True)
 
-    def on_connect(self, client, userdata, flags, rc):
-        self.mqtt_connected = (rc == 0)
-        print(f"MQTT connected (rc={rc}) to {MQTT_HOST}:{MQTT_PORT}", flush=True)
+    def on_connect(self, client, userdata, flags, reason_code, properties=None):
+        ok = (reason_code == 0) if isinstance(reason_code, int) else (not reason_code.is_failure)
+        self.mqtt_connected = ok
+        print(f"MQTT connected (rc={reason_code}) to {MQTT_HOST}:{MQTT_PORT}", flush=True)
         client.publish(f"{BASE_TOPIC}/bridge/status", "online", retain=True)
         self.publish_discovery()
         tk = TRANSFER_KEY or self.keys.get("transfer_key", "")
@@ -680,8 +681,34 @@ class VeluxMqttBridge:
         self.send_cli("velux status")
         self.send_cli("velux sensors")
 
-    def on_disconnect(self, client, userdata, rc):
+    def on_disconnect(self, client, userdata, disconnect_flags=None, reason_code=0, properties=None):
         self.mqtt_connected = False
+
+    def get_diagnostics(self):
+        """Return a sanitized, secret-free diagnostic bundle safe to share in bug reports."""
+        with self.state_lock:
+            devices_safe = [
+                {
+                    "id": d.get("id"),
+                    "type": d.get("type", "skylight"),
+                    "addr": "**REDACTED**",
+                    "addr_2w_set": bool(d.get("addr_2w")),
+                    "seq": d.get("seq", 1),
+                    "position": d.get("position", 0),
+                }
+                for d in self.devices.values()
+            ]
+            return {
+                "mqtt_connected": self.mqtt_connected,
+                "transfer_key_set": self.transfer_key_set,
+                "key_2w_set": self.key_2w_set,
+                "pairing": self.pairing,
+                "sniff_active": self.sniff_active,
+                "sensor_data": dict(self.sensor_data),
+                "imu_ok": self.imu_ok,
+                "device_count": len(devices_safe),
+                "devices": devices_safe,
+            }
 
     def on_message(self, client, userdata, msg):
         parts = msg.topic.split("/")
@@ -902,6 +929,9 @@ class VeluxMqttBridge:
             def do_GET(self):
                 if self.path.endswith("api/state"):
                     self._json(200, bridge.get_ui_state())
+                    return
+                if self.path.endswith("api/diagnostics"):
+                    self._json(200, bridge.get_diagnostics())
                     return
                 raw = INDEX_HTML.encode("utf-8")
                 self.send_response(200)
