@@ -90,7 +90,8 @@ INDEX_HTML = r"""<!doctype html>
       <h2>Status &amp; Sensors</h2>
       <div class="row" style="margin-bottom:8px;">
         <span id="mqttBadge" class="badge">MQTT: …</span>
-        <span id="tkBadge" class="badge">Transfer Key: …</span>
+        <span id="tkBadge" class="badge">1W Key: …</span>
+        <span id="k2wBadge" class="badge">2W Key: …</span>
         <span id="pairBadge" class="badge" style="display:none;">PAIRING ACTIVE</span>
       </div>
       <div class="meta" id="portInfo">Port: …</div>
@@ -122,10 +123,11 @@ INDEX_HTML = r"""<!doctype html>
         <input id="src2wInput" class="addrbox" placeholder="Src 6 hex">
         <button class="primary" onclick="save2wKey()">Save 2W</button>
       </div>
-      <div class="row">
-        <button class="warn" onclick="sendCmd('velux 2w_pair')">Capture 2W Key (Listen)</button>
-        <button class="primary" onclick="sendCmd('velux 2w_key_req')">Send 2W Key Request (0x28)</button>
+      <div class="row" style="margin-bottom:6px;">
+        <button class="warn" onclick="sendCmd('velux 2w_pair')">1. Receive Copy from KLR 200</button>
+        <button onclick="sendCmd('velux 2w_key_req')">2. Send Discover (0x28)</button>
       </div>
+      <div class="meta">Click <strong>1. Receive Copy</strong> first, then start <em>Copy control pad</em> on your KLR 200. Captured keys save automatically to <code>/homeassistant/velux/keys.json</code> and reload on every reboot.</div>
     </div>
   </div>
 
@@ -211,8 +213,11 @@ async function refresh(force) {
     mb.textContent = 'MQTT: ' + (st.mqtt_connected ? 'Connected' : 'Disconnected');
     mb.className = 'badge ' + (st.mqtt_connected ? 'ok' : 'err');
     const tk = document.getElementById('tkBadge');
-    tk.textContent = 'Transfer Key: ' + (st.transfer_key_set ? 'Set' : 'Not Set');
+    tk.textContent = '1W Key: ' + (st.transfer_key_set ? 'Set' : 'Not Set');
     tk.className = 'badge ' + (st.transfer_key_set ? 'ok' : 'err');
+    const k2 = document.getElementById('k2wBadge');
+    k2.textContent = '2W Key: ' + (st.key_2w_set ? 'Set' : 'Not Set');
+    k2.className = 'badge ' + (st.key_2w_set ? 'ok' : 'err');
     document.getElementById('pairBadge').style.display = st.pairing ? 'inline-block' : 'none';
     document.getElementById('portInfo').textContent = 'Port: ' + st.port;
     document.getElementById('storeInfo').textContent = 'Storage: ' + st.devices_file;
@@ -661,6 +666,7 @@ class VeluxMqttBridge:
                 "devices_file": DEVICES_FILE,
                 "mqtt_connected": self.mqtt_connected,
                 "transfer_key_set": self.transfer_key_set,
+                "key_2w_set": self.key_2w_set,
                 "pairing": self.pairing,
                 "die_temp_c": self.die_temp_c,
                 "sensor_data": dict(self.sensor_data),
