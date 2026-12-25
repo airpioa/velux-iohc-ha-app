@@ -107,6 +107,8 @@ INDEX_HTML = r"""<!doctype html>
         <button onclick="sendCmd('velux ch 10')">Ch 10</button>
         <button onclick="sendCmd('velux sniff on')">Sniff ON</button>
         <button onclick="sendCmd('velux sniff off')">Sniff OFF</button>
+        <button class="warn" onclick="sendCmd('velux scan on')">Scan ALL Ch</button>
+        <button onclick="sendCmd('velux scan off')">Scan OFF</button>
       </div>
     </div>
 
@@ -124,8 +126,8 @@ INDEX_HTML = r"""<!doctype html>
         <button class="primary" onclick="save2wKey()">Save 2W</button>
       </div>
       <div class="row" style="margin-bottom:6px;">
-        <button class="warn" onclick="sendCmd('velux 2w_pair')">1. Receive Copy from KLR 200</button>
-        <button onclick="sendCmd('velux 2w_key_req')">2. Send Discover (0x28)</button>
+        <button class="warn" onclick="sendCmd('velux 2w_copy')">1. Copy Key from KLR 200 (Auto)</button>
+        <button onclick="sendCmd('velux 2w_pair')">Listen Only (0x31)</button>
       </div>
       <div class="meta">Click <strong>1. Receive Copy</strong> first, then start <em>Copy control pad</em> on your KLR 200. Captured keys save automatically to <code>/homeassistant/velux/keys.json</code> and reload on every reboot.</div>
     </div>
@@ -372,6 +374,7 @@ class VeluxMqttBridge:
         self.transfer_key_set = bool(self.keys.get("transfer_key"))
         self.key_2w_set = bool(self.keys.get("key_2w"))
         self.pairing = False
+        self.sniff_active = False
         self.die_temp_c = None
         self.sensor_data = {}
         self.imu_ok = False
@@ -595,6 +598,8 @@ class VeluxMqttBridge:
             def _poll_seq(dst=addr_2w, src=src_2w):
                 for wait_s in (2, 4, 6, 8, 10):
                     time.sleep(wait_s)
+                    if self.sniff_active:
+                        return
                     self.send_cli(f"velux 2w_poll {dst}" + (f" {src}" if src else ""))
             threading.Thread(target=_poll_seq, daemon=True).start()
         return True
@@ -724,7 +729,10 @@ class VeluxMqttBridge:
                 etype = ev.get("event")
                 if "transfer_key_set" in ev:
                     self.transfer_key_set = bool(ev["transfer_key_set"])
+                if etype == "velux_2w_copy_started":
+                    self.sniff_active = True
                 if etype == "velux_2w_key_captured" and ev.get("key"):
+                    self.sniff_active = False
                     self.key_2w_set = True
                     self.keys["key_2w"] = ev["key"]
                     if ev.get("src"):
@@ -733,12 +741,56 @@ class VeluxMqttBridge:
                         save_keys(self.keys)
                     except Exception as exc:
                         print(f"Failed saving {KEYS_FILE}: {exc}", flush=True)
+                if etype == "velux_sniff" and "enabled" in ev:
+                    self.sniff_active = bool(ev["enabled"])
+                if etype == "velux_scan" and "enabled" in ev:
+                    if ev["enabled"]:
+                        self.sniff_active = True
+                if etype == "velux_channel" and "channel" in ev:
+                    ch_val = ev["channel"]
+                    self.sensor_data["channel"] = ch_val
+                    self.client.publish(f"{BASE_TOPIC}/bridge/channel", str(ch_val), retain=True)
                 if etype == "velux_pairing_armed":
                     self.pairing = True
                 elif etype in ("velux_pairing_stopped", "velux_paired"):
                     self.pairing = False
                 if etype in ("velux_status", "velux_boot", "velux_paired") and ev.get("paired") and AUTO_DISCOVER_PAIRED:
                     self.import_board_device(ev)
+                elif etype == "velux_1w_rx":
+                    addr = str(ev.get("addr", "")).lower()
+                    rx_seq = int(ev.get("seq", 0))
+                    main0 = int(ev.get("main0", 0xD2))
+                    if addr:
+                        with self.state_lock:
+                            for did, dev in self.devices.items():
+                                if dev.get("addr", "").lower() == addr:
+                                    changed = False
+                                    cur_seq = int(dev.get("seq", 1))
+                                    if ((rx_seq - cur_seq) & 0xFFFF) < 0x8000:
+                                        dev["seq"] = (rx_seq + 1) & 0xFFFF
+                                        changed = True
+                                    if main0 <= 0xC8:
+                                        old_pos = int(dev.get("position", 0))
+                                        new_pos = int(ev.get("position", old_pos))
+                                        dev["position"] = new_pos
+                                        changed = True
+                                        st_ov = "opening" if new_pos > old_pos else ("closing" if new_pos < old_pos else None)
+                                        self.publish_state(did, new_pos, st_ov)
+                                    if changed:
+                                        save_store(self.devices)
+                                    break
+                elif etype == "velux_2w_cmd_seen":
+                    dst = str(ev.get("dst", "")).lower()
+                    main0 = int(ev.get("main0", 0xD2))
+                    if dst and main0 <= 0xC8:
+                        with self.state_lock:
+                            for did, dev in self.devices.items():
+                                if dev.get("addr_2w", "").lower() == dst:
+                                    old_pos = int(dev.get("position", 0))
+                                    new_pos = int(ev.get("position", old_pos))
+                                    st_ov = "opening" if new_pos > old_pos else ("closing" if new_pos < old_pos else None)
+                                    self.publish_state(did, old_pos, st_ov)
+                                    break
                 elif etype == "velux_2w_status":
                     src = str(ev.get("src", "")).lower()
                     dst = str(ev.get("dst", "")).lower()
@@ -767,14 +819,14 @@ class VeluxMqttBridge:
                                     dev["moving"] = moving
                                     save_store(self.devices)
                                     st_override = None
-                                    if moving:
+                                    if new_pos >= 100:
+                                        st_override = "open"
+                                    elif new_pos <= 0:
+                                        st_override = "closed"
+                                    elif moving:
                                         if new_pos > old_pos:
                                             st_override = "opening"
                                         elif new_pos < old_pos:
-                                            st_override = "closing"
-                                        elif new_pos == 100:
-                                            st_override = "opening"
-                                        elif new_pos == 0:
                                             st_override = "closing"
                                     self.publish_state(did, new_pos, st_override)
                                     break
@@ -875,6 +927,12 @@ class VeluxMqttBridge:
                         self._json(400, {"error": "only velux commands allowed"})
                         return
                     parts = cmd.split()
+                    if len(parts) >= 2 and parts[1] in ("2w_copy", "2w_pair"):
+                        bridge.sniff_active = True
+                    if len(parts) >= 3 and parts[1] == "sniff":
+                        bridge.sniff_active = (parts[2].lower() == "on")
+                    if len(parts) >= 3 and parts[1] == "scan" and parts[2].lower() == "on":
+                        bridge.sniff_active = True
                     if len(parts) >= 3 and parts[1] == "set_transfer_key":
                         bridge.keys["transfer_key"] = parts[2]
                         save_keys(bridge.keys)
@@ -904,6 +962,9 @@ class VeluxMqttBridge:
     def auto_poll_loop(self):
         time.sleep(8)
         while True:
+            if self.sniff_active:
+                time.sleep(2.0)
+                continue
             src_2w = SRC_2W or self.keys.get("src_2w", "")
             with self.state_lock:
                 targets = [
