@@ -36,6 +36,7 @@ DEFAULT_STORE = "/homeassistant/velux/devices.json"
 if not os.path.isdir("/homeassistant") and os.path.isdir("/config"):
     DEFAULT_STORE = "/config/velux/devices.json"
 DEVICES_FILE = os.environ.get("VELUX_DEVICES_FILE", DEFAULT_STORE)
+KEYS_FILE = os.path.join(os.path.dirname(DEVICES_FILE), "keys.json")
 
 BRIDGE_DEVICE = {
     "identifiers": ["xiao_mg24_velux_bridge"],
@@ -340,6 +341,7 @@ class VeluxMqttBridge:
         self.logs = collections.deque(maxlen=120)
         self.mqtt_connected = False
         self.transfer_key_set = False
+        self.key_2w_set = False
         self.pairing = False
         self.die_temp_c = None
         self.sensor_data = {}
@@ -666,6 +668,14 @@ class VeluxMqttBridge:
                 etype = ev.get("event")
                 if "transfer_key_set" in ev:
                     self.transfer_key_set = bool(ev["transfer_key_set"])
+                if etype == "velux_2w_key_captured" and ev.get("key"):
+                    self.key_2w_set = True
+                    try:
+                        os.makedirs(os.path.dirname(KEYS_FILE), exist_ok=True)
+                        with open(KEYS_FILE, "w", encoding="utf-8") as kf:
+                            json.dump({"key_2w": ev["key"], "src": ev.get("src", "")}, kf, indent=2)
+                    except Exception as exc:
+                        print(f"Failed saving {KEYS_FILE}: {exc}", flush=True)
                 if etype == "velux_pairing_armed":
                     self.pairing = True
                 elif etype in ("velux_pairing_stopped", "velux_paired"):
