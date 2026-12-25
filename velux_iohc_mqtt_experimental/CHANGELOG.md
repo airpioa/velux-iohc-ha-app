@@ -2,6 +2,9 @@
 
 All notable changes to **Velux 2.4 GHz MQTT Bridge (Experimental)** are documented here.
 
+## 2.1.1-exp.1
+- Fixed AppArmor directory listing permissions (`/run/`, `/tmp/`, `/var/`, `/etc/`, `/proc/`, `/sys/`).
+
 ## 2.1.0-exp.1
 - Migrated `paho-mqtt` to `CallbackAPIVersion.VERSION2` (clears startup deprecation warning).
 - Added sanitized `GET /api/diagnostics` endpoint (redacts keys, `addr`, and `addr_2w` for safe bug reports).

@@ -18,12 +18,18 @@ profile velux_iohc_mqtt_experimental flags=(attach_disconnected,mediate_deleted)
   /usr/local/bin/** rix,
   /command/** rix,
   /package/** rix,
+  /run/ rwk,
   /run/** rwkix,
+  /tmp/ rwk,
   /tmp/** rwk,
+  /var/ rwk,
   /var/** rwk,
+  /etc/ r,
   /etc/** rk,
   /etc/s6-overlay/** rix,
+  /proc/ r,
   /proc/** r,
+  /sys/ r,
   /sys/** r,
 
   # Add-on files & Python/pyocd packages
@@ -36,11 +42,17 @@ profile velux_iohc_mqtt_experimental flags=(attach_disconnected,mediate_deleted)
   /root/** rwk,
 
   # Persistent storage & Home Assistant config
+  /data/ rwk,
   /data/** rwk,
+  /homeassistant/ rwk,
   /homeassistant/** rwk,
+  /config/ rwk,
   /config/** rwk,
 
   # USB serial & CMSIS-DAP (pyocd) device nodes
+  /dev/ r,
+  /dev/serial/ r,
+  /dev/bus/usb/ r,
   /dev/tty rwk,
   /dev/null rwk,
   /dev/zero rwk,
