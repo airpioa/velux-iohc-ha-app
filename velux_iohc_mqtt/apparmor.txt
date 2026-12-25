@@ -9,16 +9,16 @@ profile velux_iohc_mqtt flags=(attach_disconnected,mediate_deleted) {
   signal (send, receive),
   ptrace (readby, tracedby),
 
-  # S6-Overlay and system runtime
-  /init ix,
-  /bin/** ix,
-  /usr/bin/** ix,
-  /usr/local/bin/** ix,
-  /package/** ix,
+  # S6-Overlay and system runtime (r required for #! shell scripts)
+  /init rix,
+  /bin/** rix,
+  /usr/bin/** rix,
+  /usr/local/bin/** rix,
+  /package/** rix,
   /run/** rwk,
   /tmp/** rwk,
   /var/** rwk,
-  /etc/** r,
+  /etc/** rk,
   /proc/** r,
   /sys/** r,
 

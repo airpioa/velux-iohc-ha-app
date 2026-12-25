@@ -1,6 +1,6 @@
 name: "Velux 2.4 GHz MQTT Bridge (Experimental)"
 description: "Experimental channel for testing bleeding-edge 2.4 GHz Velux features & 2-Way fixes (may be unstable)."
-version: "2.0.2-exp.1"
+version: "2.0.3-exp.1"
 slug: "velux_iohc_mqtt_experimental"
 url: "https://github.com/airpioa/velux-iohc-ha-addon"
 stage: experimental
