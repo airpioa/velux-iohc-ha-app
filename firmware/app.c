@@ -43,6 +43,8 @@ extern bool rxFifoManual;
 
 static void velux_on_rx_valid_frame(const uint8_t *psdu, uint16_t len);
 static uint16_t g_velux_rx_channel;
+static bool     g_velux_scan_mode = false;
+static uint32_t g_last_hop_ms = 0;
 static uint32_t g_tx_done_count;
 static uint32_t g_rx_crc_ok_count;
 
@@ -481,7 +483,8 @@ static void dump_fifo_stream_over_serial(bool verbose)
   }
 
   if (verbose) {
-    printf("\n--- FIFO STREAM CAPTURE DUMP START (bytes=%lu, duration_ms=%lu, ovf=%d) ---\n",
+    printf("\n--- FIFO STREAM CAPTURE DUMP START (ch=%u, bytes=%lu, duration_ms=%lu, ovf=%d) ---\n",
+           (unsigned int)g_velux_rx_channel,
            (unsigned long)g_burst_write_idx,
            (unsigned long)((g_burst_write_idx * 32UL) / 1000UL),
            g_burst_overflow ? 1 : 0);
@@ -2059,12 +2062,26 @@ void cli_velux(sl_cli_command_arg_t *args)
     return;
   }
 
+  if (strcmp(a0, "scan") == 0) {
+    bool on = (a1 == NULL) ? true : (strcmp(a1, "on") == 0 || strcmp(a1, "1") == 0);
+    g_velux_scan_mode = on;
+    if (on) {
+      g_velux_sniff_mode = true;
+      g_last_hop_ms = RAIL_GetTime() / 1000UL;
+      velux_start_fifo_rx();
+    }
+    printf("{\"event\":\"velux_scan\",\"enabled\":%s,\"channel\":%u}\n",
+           on ? "true" : "false", (unsigned int)g_velux_rx_channel);
+    return;
+  }
+
   if (strcmp(a0, "ch") == 0 || strcmp(a0, "channel") == 0) {
     uint16_t ch = a1 ? (uint16_t)strtoul(a1, NULL, 10) : g_velux_rx_channel;
     if (ch != 0 && ch != 5 && ch != 10) {
       velux_print_error("Usage: velux ch <0|5|10> (0=2425MHz, 5=2450MHz, 10=2475MHz)");
       return;
     }
+    g_velux_scan_mode = false;
     g_velux_rx_channel = ch;
     velux_start_fifo_rx();
     printf("{\"event\":\"velux_channel\",\"channel\":%u,\"freq_mhz\":%u}\n",
@@ -2268,6 +2285,13 @@ void app_process_action(void)
       g_burst_in_progress = false;
       g_burst_overflow = false;
       s_resynced_stage2 = false;
+      g_last_hop_ms = RAIL_GetTime() / 1000UL;
+      fifo_rx_rearm();
+    } else if (g_velux_scan_mode && !g_burst_in_progress
+               && (uint32_t)(now_ms - g_last_hop_ms) >= 80UL) {
+      g_last_hop_ms = now_ms;
+      g_velux_rx_channel = (g_velux_rx_channel == 0) ? 5 : ((g_velux_rx_channel == 5) ? 10 : 0);
+      channel = g_velux_rx_channel;
       fifo_rx_rearm();
     }
     return;

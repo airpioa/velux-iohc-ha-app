@@ -107,6 +107,8 @@ INDEX_HTML = r"""<!doctype html>
         <button onclick="sendCmd('velux ch 10')">Ch 10</button>
         <button onclick="sendCmd('velux sniff on')">Sniff ON</button>
         <button onclick="sendCmd('velux sniff off')">Sniff OFF</button>
+        <button class="warn" onclick="sendCmd('velux scan on')">Scan ALL Ch</button>
+        <button onclick="sendCmd('velux scan off')">Scan OFF</button>
       </div>
     </div>
 
@@ -736,6 +738,9 @@ class VeluxMqttBridge:
                         print(f"Failed saving {KEYS_FILE}: {exc}", flush=True)
                 if etype == "velux_sniff" and "enabled" in ev:
                     self.sniff_active = bool(ev["enabled"])
+                if etype == "velux_scan" and "enabled" in ev:
+                    if ev["enabled"]:
+                        self.sniff_active = True
                 if etype == "velux_channel" and "channel" in ev:
                     ch_val = ev["channel"]
                     self.sensor_data["channel"] = ch_val
@@ -884,6 +889,8 @@ class VeluxMqttBridge:
                     parts = cmd.split()
                     if len(parts) >= 3 and parts[1] == "sniff":
                         bridge.sniff_active = (parts[2].lower() == "on")
+                    if len(parts) >= 3 and parts[1] == "scan" and parts[2].lower() == "on":
+                        bridge.sniff_active = True
                     if len(parts) >= 3 and parts[1] == "set_transfer_key":
                         bridge.keys["transfer_key"] = parts[2]
                         save_keys(bridge.keys)
