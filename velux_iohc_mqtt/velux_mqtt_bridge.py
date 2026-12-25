@@ -181,10 +181,14 @@ async function addDevice(pairNow) {
   setTimeout(refresh, 300);
 }
 async function saveDevice(id) {
-  const name = document.getElementById('name-' + id).value.trim();
-  const addr_2w = document.getElementById('addr2w-' + id).value.trim();
-  await api('api/update', {id, name, addr_2w});
-  setTimeout(refresh, 200);
+  const nameEl = document.getElementById('name-' + id);
+  const addrEl = document.getElementById('addr2w-' + id);
+  const name = nameEl ? nameEl.value.trim() : '';
+  const addr_2w = addrEl ? addrEl.value.trim().toLowerCase() : '';
+  const res = await api('api/update', {id, name, addr_2w});
+  if (addrEl) addrEl.blur();
+  if (nameEl) nameEl.blur();
+  if (res && res.ok) await refresh(true);
 }
 async function pairDevice(id) {
   await api('api/pair', {id});
@@ -199,7 +203,7 @@ async function controlDevice(id, action, value) {
   await api('api/control', {id, action, value});
   setTimeout(refresh, 250);
 }
-async function refresh() {
+async function refresh(force) {
   try {
     const st = await api('api/state');
     const mb = document.getElementById('mqttBadge');
@@ -218,7 +222,7 @@ async function refresh() {
     document.getElementById('imuInfo').textContent = st.imu_ok
       ? `IMU Temp: ${imu.temp_c ?? '…'} °C · Accel(mg): ${imu.ax_mg ?? 0}, ${imu.ay_mg ?? 0}, ${imu.az_mg ?? 0} · Gyro(°/s): ${imu.gx_dps ?? 0}, ${imu.gy_dps ?? 0}, ${imu.gz_dps ?? 0}`
       : '';
-    if (document.activeElement && (document.activeElement.classList.contains('namebox') || document.activeElement.classList.contains('addrbox'))) return;
+    if (!force && document.activeElement && (document.activeElement.classList.contains('namebox') || document.activeElement.classList.contains('addrbox'))) return;
     const entries = Object.values(st.devices || {});
     document.getElementById('devCount').textContent = entries.length;
     const dl = document.getElementById('devicesList');
@@ -493,6 +497,7 @@ class VeluxMqttBridge:
                 dev["addr_2w"] = addr_2w.strip().lower()
             save_store(self.devices)
         self.publish_cover_discovery(dev)
+        print(f"Updated {did}: name='{dev.get('name')}', addr_2w='{dev.get('addr_2w')}'", flush=True)
         return dev
 
     def delete_device(self, did):
