@@ -57,7 +57,25 @@ for h in velux_iohc_mqtt/firmware/velux.hex velux_iohc_mqtt_experimental/firmwar
   echo "  [OK] ${h} ($(wc -l < "${h}" | tr -d ' ') lines)"
 done
 
-echo "=== 5. Hygiene / secrets guard ==="
+echo "=== 5. AppArmor profile checks ==="
+for addon in velux_iohc_mqtt velux_iohc_mqtt_experimental; do
+  ap="${addon}/apparmor.txt"
+  if [ ! -f "${ap}" ]; then
+    echo "ERROR: missing ${ap}" >&2
+    exit 1
+  fi
+  if ! grep -q "^profile ${addon} " "${ap}"; then
+    echo "ERROR: ${ap} profile name must match '${addon}'" >&2
+    exit 1
+  fi
+  if ! grep -qE '^\s*/init\s+rix,' "${ap}"; then
+    echo "ERROR: ${ap} must grant '/init rix,' (read+exec required for #! shell script)" >&2
+    exit 1
+  fi
+  echo "  [OK] ${ap}"
+done
+
+echo "=== 6. Hygiene / secrets guard ==="
 for forbidden in firmware/velux_secrets.h firmware/config/rail/slc_args.json firmware/cmake_gcc/build; do
   if [ -e "${forbidden}" ]; then
     echo "ERROR: forbidden file/dir present: ${forbidden}" >&2

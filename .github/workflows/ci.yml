@@ -38,3 +38,34 @@ jobs:
 
       - name: Run repository checks
         run: bash scripts/test.sh
+
+  docker-smoke:
+    name: Build & Smoke-Test Add-on Containers
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        addon: [ velux_iohc_mqtt, velux_iohc_mqtt_experimental ]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build amd64 container
+        run: |
+          BASE_IMG="ghcr.io/home-assistant/amd64-base-debian:bookworm"
+          docker build \
+            --build-arg "BUILD_FROM=${BASE_IMG}" \
+            -t "${{ matrix.addon }}:ci" \
+            "${{ matrix.addon }}"
+
+      - name: Verify container files, imports & startup entrypoint
+        run: |
+          docker run --rm --entrypoint /bin/bash "${{ matrix.addon }}:ci" -lc '
+            set -e
+            test -x /init
+            test -x /run.sh
+            test -x /velux_mqtt_bridge.py
+            test -s /firmware/velux.hex
+            bash -n /run.sh
+            python3 -m py_compile /velux_mqtt_bridge.py
+            python3 -c "import paho.mqtt.client, pyocd; print(\"Imports OK\")"
+          '
