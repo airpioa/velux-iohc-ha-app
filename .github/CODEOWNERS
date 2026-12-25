@@ -1,0 +1,4 @@
+# Require maintainer review for prebuilt firmware binaries and CI workflows
+/velux_iohc_mqtt/firmware/velux.hex @airpioa
+/velux_iohc_mqtt_experimental/firmware/velux.hex @airpioa
+/.github/workflows/ @airpioa

@@ -13,11 +13,25 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+
+      - name: Block PR edits to prebuilt velux.hex binaries
+        if: github.event_name == 'pull_request'
+        run: |
+          BASE_REF="${{ github.base_ref }}"
+          CHANGED="$(git diff --name-only "origin/${BASE_REF}...HEAD")"
+          echo "Changed files:"
+          echo "${CHANGED}"
+          if echo "${CHANGED}" | grep -qE '^velux_iohc_mqtt(_experimental)?/firmware/velux\.hex$'; then
+            echo "::error::Pull requests must not modify prebuilt velux.hex binaries. Submit source changes under firmware/ only — the maintainer rebuilds and updates velux.hex."
+            exit 1
+          fi
 
       - name: Run repository checks
         run: bash scripts/test.sh
