@@ -476,10 +476,11 @@ class VeluxMqttBridge:
         self.publish_sensor_discovery("gy_dps", "IMU Gyro Y", "°/s")
         self.publish_sensor_discovery("gz_dps", "IMU Gyro Z", "°/s")
 
-    def publish_state(self, did, pos):
+    def publish_state(self, did, pos, state_override=None):
         pos = max(0, min(100, int(pos)))
         self.client.publish(f"{BASE_TOPIC}/{did}/position", str(pos), retain=True)
-        self.client.publish(f"{BASE_TOPIC}/{did}/state", "open" if pos > 0 else "closed", retain=True)
+        state = state_override or ("open" if pos > 0 else "closed")
+        self.client.publish(f"{BASE_TOPIC}/{did}/state", state, retain=True)
 
     def _gen_unique_addr(self):
         used = {d.get("addr", "").lower() for d in self.devices.values()}
@@ -741,13 +742,27 @@ class VeluxMqttBridge:
                                 except Exception:
                                     pass
                     if "position" in ev:
+                        new_pos = int(ev["position"])
+                        moving = bool(ev.get("moving", False))
                         with self.state_lock:
                             for did, dev in self.devices.items():
                                 a2 = dev.get("addr_2w", "").lower()
                                 if a2 and (a2 == src or a2 == dst):
-                                    dev["position"] = int(ev["position"])
+                                    old_pos = int(dev.get("position", new_pos))
+                                    dev["position"] = new_pos
+                                    dev["moving"] = moving
                                     save_store(self.devices)
-                                    self.publish_state(did, dev["position"])
+                                    st_override = None
+                                    if moving:
+                                        if new_pos > old_pos:
+                                            st_override = "opening"
+                                        elif new_pos < old_pos:
+                                            st_override = "closing"
+                                        elif new_pos == 100:
+                                            st_override = "opening"
+                                        elif new_pos == 0:
+                                            st_override = "closing"
+                                    self.publish_state(did, new_pos, st_override)
                                     break
                 elif etype == "velux_sensors":
                     self.sensor_data = {
