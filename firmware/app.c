@@ -1692,6 +1692,39 @@ static void velux_on_rx_valid_frame(const uint8_t *psdu, uint16_t len)
     return;
   }
 
+  // 0b. Passive 2-Way ACTIVATE command (20 bytes, ctrl1 0x4e/0x0e, cmd 0x00, appli 0x01)
+  if (len == 20 && (psdu[3] & 0x3f) == 0x0e && psdu[11] == 0x00 && psdu[12] == 0x01) {
+    uint8_t main0 = psdu[14];
+    uint8_t pos   = (main0 <= 0xC8) ? main0_to_ha_pct(main0) : 0;
+    printf("{\"event\":\"velux_2w_cmd_seen\",\"dst\":\"%02x%02x%02x\","
+           "\"src\":\"%02x%02x%02x\",\"main0\":%u,\"position\":%u}\n",
+           psdu[5], psdu[6], psdu[7], psdu[8], psdu[9], psdu[10],
+           (unsigned int)main0, (unsigned int)pos);
+    return;
+  }
+
+  // 0c. Passive 1-Way command (LPM 28B 0xf6 or non-LPM 30B 0xf8):
+  //     report position & rolling sequence code so HA stays in sync.
+  if (len == 28 && (psdu[3] & 0x3f) == 0x36
+      && psdu[11] == 0x00 && psdu[12] == 0x01 && psdu[13] == 0x61) {
+    uint8_t main0 = psdu[14];
+    uint16_t rx_seq = (uint16_t)(((uint16_t)psdu[18] << 8) | psdu[19]);
+    uint8_t pos = (main0 <= 0xC8) ? main0_to_ha_pct(main0) : 0;
+    printf("{\"event\":\"velux_1w_rx\",\"addr\":\"%02x%02x%02x\","
+           "\"main0\":%u,\"position\":%u,\"seq\":%u}\n",
+           src[0], src[1], src[2], (unsigned int)main0,
+           (unsigned int)pos, (unsigned int)rx_seq);
+  } else if (len == 30 && (psdu[3] & 0x3f) == 0x38
+             && psdu[11] == 0x00 && psdu[12] == 0x01 && psdu[13] == 0x61) {
+    uint8_t main0 = psdu[17];
+    uint16_t rx_seq = (uint16_t)(((uint16_t)psdu[20] << 8) | psdu[21]);
+    uint8_t pos = (main0 <= 0xC8) ? main0_to_ha_pct(main0) : 0;
+    printf("{\"event\":\"velux_1w_rx\",\"addr\":\"%02x%02x%02x\","
+           "\"main0\":%u,\"position\":%u,\"seq\":%u}\n",
+           src[0], src[1], src[2], (unsigned int)main0,
+           (unsigned int)pos, (unsigned int)rx_seq);
+  }
+
   // 1. Key-transfer frame (34 bytes, cmd 0x30) from the rear PAIR button
   if (len == 34 && psdu[11] == 0x30) {
     if (!g_velux_transfer_key_valid) {

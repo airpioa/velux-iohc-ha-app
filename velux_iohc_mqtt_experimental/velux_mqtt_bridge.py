@@ -756,6 +756,41 @@ class VeluxMqttBridge:
                     self.pairing = False
                 if etype in ("velux_status", "velux_boot", "velux_paired") and ev.get("paired") and AUTO_DISCOVER_PAIRED:
                     self.import_board_device(ev)
+                elif etype == "velux_1w_rx":
+                    addr = str(ev.get("addr", "")).lower()
+                    rx_seq = int(ev.get("seq", 0))
+                    main0 = int(ev.get("main0", 0xD2))
+                    if addr:
+                        with self.state_lock:
+                            for did, dev in self.devices.items():
+                                if dev.get("addr", "").lower() == addr:
+                                    changed = False
+                                    cur_seq = int(dev.get("seq", 1))
+                                    if ((rx_seq - cur_seq) & 0xFFFF) < 0x8000:
+                                        dev["seq"] = (rx_seq + 1) & 0xFFFF
+                                        changed = True
+                                    if main0 <= 0xC8:
+                                        old_pos = int(dev.get("position", 0))
+                                        new_pos = int(ev.get("position", old_pos))
+                                        dev["position"] = new_pos
+                                        changed = True
+                                        st_ov = "opening" if new_pos > old_pos else ("closing" if new_pos < old_pos else None)
+                                        self.publish_state(did, new_pos, st_ov)
+                                    if changed:
+                                        save_store(self.devices)
+                                    break
+                elif etype == "velux_2w_cmd_seen":
+                    dst = str(ev.get("dst", "")).lower()
+                    main0 = int(ev.get("main0", 0xD2))
+                    if dst and main0 <= 0xC8:
+                        with self.state_lock:
+                            for did, dev in self.devices.items():
+                                if dev.get("addr_2w", "").lower() == dst:
+                                    old_pos = int(dev.get("position", 0))
+                                    new_pos = int(ev.get("position", old_pos))
+                                    st_ov = "opening" if new_pos > old_pos else ("closing" if new_pos < old_pos else None)
+                                    self.publish_state(did, old_pos, st_ov)
+                                    break
                 elif etype == "velux_2w_status":
                     src = str(ev.get("src", "")).lower()
                     dst = str(ev.get("dst", "")).lower()
