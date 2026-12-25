@@ -799,8 +799,8 @@ static void velux_transmit(const uint8_t *psdu, uint16_t psdu_len, bool lpm, uin
 
   uint16_t pkt_len = (uint16_t)(1 + psdu_len);
   uint8_t w_first[37], w_rest[37];
-  build_window_pkt(w_first, psdu, psdu_len, 0x20);
-  build_window_pkt(w_rest, psdu, psdu_len, 0x00);
+  build_window_pkt(w_first, psdu, psdu_len, lpm ? 0x20 : psdu[4]);
+  build_window_pkt(w_rest, psdu, psdu_len, lpm ? 0x00 : psdu[4]);
 
   printf("\n[VELUX-TX] %s x%lu PSDU (%uB): ", lpm ? "LPM" : "non-LPM",
          (unsigned long)bursts, (unsigned int)psdu_len);
