@@ -65,5 +65,9 @@ With `auto_discover_paired: true` (default), every paired slot is **automaticall
 | `mqtt_password` | `""` | Custom MQTT password (leave blank to use Supervisor MQTT) |
 | `devices` | `[skylight, skylight2]` | List of `{ slot, name, addr_2w }` entries to auto-discover |
 
+## Documentation
+- **[Full Setup Guide (`docs/SETUP.md`)](docs/SETUP.md)** — hardware, Proxmox USB passthrough, flashing, pairing unlimited skylights/blinds, keyless live 2-Way `0x03 → 0x04` polling, auto-discovered sensors, and troubleshooting.
+- **[2.4 GHz Protocol Notes (`docs/PROTOCOL_24GHZ.md`)](docs/PROTOCOL_24GHZ.md)** — PHY layer, 1-Way stateless framing, live-verified 2.4 GHz 2-Way frames (`0x00`/`0x03`/`0x04`/`0x3C`/`0x3D`/`0x31`), crypto, and serial CLI reference.
+
 ## License
 Apache-2.0. Based on the clean-room `xiao-mg24-iohc-24ghz` interoperability project.
