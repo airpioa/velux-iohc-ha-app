@@ -2,6 +2,9 @@
 
 All notable changes to **Velux 2.4 GHz MQTT Bridge (Experimental)** are documented here.
 
+## 2.2.1-exp.1
+- Moved `s6-overlay` `user` bundle to `/etc/s6-overlay/user-bundles.d/user/` with `type=bundle` (fixes `s6-overlay 3.2.3.2` deprecation warning and AppArmor write error).
+
 ## 2.2.0-exp.1
 - Switched to an official `s6-overlay` `s6-rc.d` longrun service (eliminates the `s6-rc.d is empty` startup warning while keeping Home Assistant's official Debian base image).
 
